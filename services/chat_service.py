@@ -15,9 +15,17 @@ from core.agentic.formatter import AgenticFormatter
 
 class ChatService:
     def __init__(self):
-        self.searcher = RAGSearcher()
-        self.searcher.load_index()
+        # สร้าง searcher ตอนใช้จริง (lazy) — ไม่โหลดโมเดล embedding
+        # ทุกครั้งที่ import หรือเปิดเว็บเซิร์ฟเวอร์
+        self._searcher = None
         self.agentic_engine = None
+
+    @property
+    def searcher(self):
+        if self._searcher is None:
+            self._searcher = RAGSearcher()
+            self._searcher.load_index()
+        return self._searcher
 
     def get_searcher(self):
         return self.searcher

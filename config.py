@@ -28,8 +28,35 @@ _LOCAL_RERANKER = "/home/mikedev/MyModels/Model-RAG/BAAI-bge-reranker-v2-m3"
 MODEL_EMBEDDING = _LOCAL_EMBEDDING if os.path.exists(_LOCAL_EMBEDDING) else "intfloat/multilingual-e5-large"
 MODEL_RERANKER = _LOCAL_RERANKER if os.path.exists(_LOCAL_RERANKER) else "BAAI/bge-reranker-v2-m3"
 
-# Force RAG models to run on CPU to save VRAM for Ollama
-FORCE_CPU_FOR_RAG = True
+# ──────────────────────────────────────────────
+# Device policy for RAG models (embedding + reranker)
+#   auto = ใช้ GPU เมื่อ VRAM ว่างพอ, ไม่พอก็ถอยไป CPU
+#   cuda = บังคับ GPU (OOM ถ้า VRAM ไม่พอ)
+#   cpu  = บังคับ CPU (เว้น VRAM ให้ Ollama)
+# ──────────────────────────────────────────────
+RAG_DEVICE = os.getenv("RAG_DEVICE", "auto")
+MIN_FREE_VRAM_GB = float(os.getenv("MIN_FREE_VRAM_GB", "4.5"))
+FORCE_CPU_FOR_RAG = RAG_DEVICE == "cpu"   # คงไว้ให้โค้ดเดิมอ่านได้
+
+
+def pick_device(min_free_gb=None):
+    """เลือก device ตอนโหลดโมเดล: GPU ถ้ามีและ VRAM ว่างพอ ไม่งั้น CPU"""
+    if RAG_DEVICE == "cpu":
+        return "cpu"
+    try:
+        import torch
+    except ImportError:
+        return "cpu"
+    if not torch.cuda.is_available():
+        return "cpu"
+    if RAG_DEVICE == "cuda":
+        return "cuda"
+    need = (MIN_FREE_VRAM_GB if min_free_gb is None else min_free_gb) * 1024 ** 3
+    try:
+        free, _total = torch.cuda.mem_get_info()
+    except Exception:
+        return "cuda"
+    return "cuda" if free >= need else "cpu"
 
 
 # ──────────────────────────────────────────────

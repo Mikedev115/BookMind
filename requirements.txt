@@ -1,6 +1,7 @@
 # Web Framework & Server
 fastapi
 uvicorn
+python-multipart
 sse-starlette
 
 # LLM Providers
@@ -24,3 +25,12 @@ PyMuPDF
 
 # Utilities
 tqdm
+
+# Document parsing (HTML)
+beautifulsoup4
+
+# Discord bot
+discord.py
+
+# Web search (DuckDuckGo)
+duckduckgo-search

@@ -4,6 +4,7 @@ from typing import Optional, List, Dict, Any
 
 class ProviderName(str, Enum):
     GEMINI = "gemini"
+    LLAMACPP = "llamacpp"
     OLLAMA = "ollama"
     OPENROUTER = "openrouter"
     GROQ = "groq"
