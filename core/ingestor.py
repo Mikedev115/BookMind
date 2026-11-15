@@ -6,8 +6,15 @@ import config
 
 class Ingestor:
     def __init__(self, searcher_instance=None):
-        self.creator = RAGCreator()
+        self._creator = None
         self.searcher = searcher_instance
+
+    @property
+    def creator(self):
+        # สร้างตอนอัปโหลดเอกสารจริง ไม่ใช่ตอน import
+        if self._creator is None:
+            self._creator = RAGCreator()
+        return self._creator
 
     async def process_document(self, doc_id, filepath, book_title=None, category=None):
         """

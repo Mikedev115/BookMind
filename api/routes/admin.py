@@ -12,8 +12,15 @@ import config
 
 router = APIRouter(prefix="/api", tags=["Admin"])
 
-# Initialize ingestor with the searcher from chat_service
-ingestor = Ingestor(searcher_instance=chat_service.get_searcher())
+_ingestor = None
+
+
+def get_ingestor() -> Ingestor:
+    """สร้าง ingestor ตอนใช้จริง — ไม่แตะ searcher/โมเดลตอน import"""
+    global _ingestor
+    if _ingestor is None:
+        _ingestor = Ingestor(searcher_instance=chat_service.get_searcher())
+    return _ingestor
 
 @router.get("/documents")
 async def get_documents():
@@ -47,7 +54,7 @@ async def upload_document(
         
         # Trigger ingestion in background
         background_tasks.add_task(
-            ingestor.process_document, 
+            get_ingestor().process_document, 
             doc_id, 
             file_path, 
             book_title, 
@@ -80,7 +87,7 @@ async def retry_upload(doc_id: int, background_tasks: BackgroundTasks):
         return {"success": False, "message": "ไม่พบไฟล์ต้นฉบับบน Server"}
         
     background_tasks.add_task(
-        ingestor.process_document,
+        get_ingestor().process_document,
         doc_id,
         file_path,
         doc['book_title'],

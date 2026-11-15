@@ -99,6 +99,7 @@ export const UI = {
         const emojis = {
             'gemini': '🤖',
             'groq': '⚡',
+            'llamacpp': '🦙',
             'ollama': '🏠',
             'openrouter': '🌉'
         };

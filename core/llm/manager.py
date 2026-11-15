@@ -8,6 +8,7 @@ from core.llm.shared.base import BaseLLMClient
 # Providers
 from core.llm.gemini.client import GeminiClient
 from core.llm.groq.client import GroqClient
+from core.llm.llamacpp.client import LlamaCppClient
 from core.llm.ollama.client import OllamaClient
 from core.llm.openrouter.client import OpenRouterClient
 
@@ -22,6 +23,7 @@ class LLMManager:
         self._client_registry = {
             ProviderName.GEMINI: GeminiClient,
             ProviderName.GROQ: GroqClient,
+            ProviderName.LLAMACPP: LlamaCppClient,
             ProviderName.OLLAMA: OllamaClient,
             ProviderName.OPENROUTER: OpenRouterClient
         }
