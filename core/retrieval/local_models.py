@@ -100,3 +100,13 @@ def scan_local_models() -> List[Dict[str, Any]]:
         found += _scan_models_dir(root)
     order = {"embedding": 0, "reranker": 1, "other": 2}
     return sorted(found, key=lambda m: (order[m["kind"]], m["id"].lower()))
+
+
+def estimated_weights_bytes(model_ref: str):
+    """Size on disk of a model given as a local path or a Hugging Face id found in the cache; None if unknown."""
+    if os.path.isdir(model_ref):
+        return _dir_size(model_ref) or None
+    for m in scan_local_models():
+        if m["id"] == model_ref:
+            return m["size_bytes"] or None
+    return None

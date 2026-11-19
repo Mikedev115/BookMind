@@ -7,12 +7,16 @@ httpx
 python-dotenv
 
 # RAG & Vector Search
-sentence-transformers>=2.7
+sentence-transformers>=2.7      # Qwen3-VL-Embedding needs >=5.4
 transformers>=4.51
 faiss-cpu
 rank-bm25
 pythainlp
 torch
+# Only for Qwen3-VL-Embedding (its image/video processor imports it). Install the build that matches your torch:
+#   uv pip install --index-url https://download.pytorch.org/whl/cu128 --no-deps "torchvision==0.26.0"   (torch 2.11 + CUDA 12.8)
+# A plain `pip install torchvision` can pull a different torch build with it.
+torchvision
 numpy
 
 # Document Processing
