@@ -61,6 +61,23 @@ class Database:
                 )
             """)
             
+            # ── [LLM providers] table (owned by core/llm/registry.py) ──
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS providers (
+                    id TEXT PRIMARY KEY,
+                    name TEXT,
+                    base_url TEXT,
+                    api_format TEXT,
+                    api_keys TEXT,
+                    models TEXT,
+                    manual_models TEXT,
+                    models_fetched_at REAL,
+                    enabled INTEGER DEFAULT 1,
+                    builtin INTEGER DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
             # Default Settings
             defaults = {
                 "agentic_provider": "groq",
@@ -118,6 +135,17 @@ class Database:
             row = cursor.fetchone()
             return dict(row) if row else None
 
+    def find_document(self, filename):
+        """The document row registered under this file name (the newest one), or None."""
+        with self.get_connection() as conn:
+            cursor = conn.execute("SELECT * FROM documents WHERE filename = ? ORDER BY id DESC LIMIT 1", (filename,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
+
+    def count_documents_with_file(self, filename):
+        with self.get_connection() as conn:
+            return conn.execute("SELECT COUNT(*) FROM documents WHERE filename = ?", (filename,)).fetchone()[0]
+
     def get_all_documents(self):
         with self.get_connection() as conn:
             cursor = conn.execute("SELECT * FROM documents ORDER BY created_at DESC")
@@ -140,6 +168,47 @@ class Database:
     def delete_document(self, doc_id):
         with self.get_connection() as conn:
             conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            conn.commit()
+
+    # ── [LLM providers] CRUD (used only by core/llm/registry.py) ──
+    # api_keys is stored as written (comma-separated); registry never returns it through any API.
+    _PROVIDER_COLS = ("name", "base_url", "api_format", "api_keys", "models",
+                      "manual_models", "models_fetched_at", "enabled", "builtin")
+
+    def list_provider_rows(self):
+        with self.get_connection() as conn:
+            cursor = conn.execute("SELECT * FROM providers ORDER BY builtin DESC, created_at ASC, id ASC")
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_provider_row(self, provider_id):
+        with self.get_connection() as conn:
+            row = conn.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
+            return dict(row) if row else None
+
+    def insert_provider_row(self, provider_id, ignore_existing=False, **fields):
+        cols = [c for c in self._PROVIDER_COLS if c in fields]
+        sql = "INSERT OR IGNORE" if ignore_existing else "INSERT"
+        with self.get_connection() as conn:
+            conn.execute(
+                f"{sql} INTO providers (id{''.join(', ' + c for c in cols)}) VALUES (?{', ?' * len(cols)})",
+                [provider_id] + [fields[c] for c in cols],
+            )
+            conn.commit()
+
+    def update_provider_row(self, provider_id, **fields):
+        cols = [c for c in self._PROVIDER_COLS if c in fields]
+        if not cols:
+            return
+        with self.get_connection() as conn:
+            conn.execute(
+                f"UPDATE providers SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
+                [fields[c] for c in cols] + [provider_id],
+            )
+            conn.commit()
+
+    def delete_provider_row(self, provider_id):
+        with self.get_connection() as conn:
+            conn.execute("DELETE FROM providers WHERE id = ?", (provider_id,))
             conn.commit()
 
     # ── Settings ───────────────────────────────────────────────

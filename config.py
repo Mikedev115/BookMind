@@ -1,15 +1,29 @@
 """
-Central configuration for the RAG system.
-Edit this file to change paths, models, or tuning parameters.
-All other modules import from here — single source of truth.
+Central configuration for the RAG layer (paths, RAG models, retrieval tuning).
+
+This file knows nothing about the answering LLM. LLM settings live in
+core/config.py and core/llm/**. The RAG layer has three independently swappable
+model slots, each configured here:
+
+    slot              env var              DB setting key       default
+    ---------------   ------------------   ------------------   --------------------------
+    embedding model   EMBEDDING_MODEL      embedding_model      Qwen/Qwen3-Embedding-0.6B
+    reranker model    RERANKER_MODEL       reranker_model       Qwen/Qwen3-Reranker-0.6B
+    keyword retriever KEYWORD_RETRIEVER    keyword_retriever    bm25
+
+Resolution order for every setting below: DB setting (Settings page) -> env var -> default.
+Values are read lazily on every access, so a change made in Settings applies the next
+time the index is (re)loaded; no restart and no code change is needed.
 """
 import os
+import sqlite3
+import importlib.util
 
 # ──────────────────────────────────────────────
 # Application Server
 # ──────────────────────────────────────────────
 APP_HOST = "0.0.0.0"
-APP_PORT = 8081        # Change this if 8000 is occupied
+APP_PORT = 8081        # Change this if the port is occupied
 
 # ──────────────────────────────────────────────
 # Paths
@@ -19,53 +33,12 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 STORAGE_DIR = os.path.join(BASE_DIR, "storage")
 
 # ──────────────────────────────────────────────
-# Models (local paths — no internet required)
-# ──────────────────────────────────────────────
-# Try to use local paths if they exist (for speed), otherwise fallback to Hugging Face model names
-_LOCAL_EMBEDDING = "/home/mikedev/MyModels/Model-RAG/intfloat-multilingual-e5-large"
-_LOCAL_RERANKER = "/home/mikedev/MyModels/Model-RAG/BAAI-bge-reranker-v2-m3"
-
-MODEL_EMBEDDING = _LOCAL_EMBEDDING if os.path.exists(_LOCAL_EMBEDDING) else "intfloat/multilingual-e5-large"
-MODEL_RERANKER = _LOCAL_RERANKER if os.path.exists(_LOCAL_RERANKER) else "BAAI/bge-reranker-v2-m3"
-
-# ──────────────────────────────────────────────
-# Device policy for RAG models (embedding + reranker)
-#   auto = ใช้ GPU เมื่อ VRAM ว่างพอ, ไม่พอก็ถอยไป CPU
-#   cuda = บังคับ GPU (OOM ถ้า VRAM ไม่พอ)
-#   cpu  = บังคับ CPU (เว้น VRAM ให้ Ollama)
-# ──────────────────────────────────────────────
-RAG_DEVICE = os.getenv("RAG_DEVICE", "auto")
-MIN_FREE_VRAM_GB = float(os.getenv("MIN_FREE_VRAM_GB", "4.5"))
-FORCE_CPU_FOR_RAG = RAG_DEVICE == "cpu"   # คงไว้ให้โค้ดเดิมอ่านได้
-
-
-def pick_device(min_free_gb=None):
-    """เลือก device ตอนโหลดโมเดล: GPU ถ้ามีและ VRAM ว่างพอ ไม่งั้น CPU"""
-    if RAG_DEVICE == "cpu":
-        return "cpu"
-    try:
-        import torch
-    except ImportError:
-        return "cpu"
-    if not torch.cuda.is_available():
-        return "cpu"
-    if RAG_DEVICE == "cuda":
-        return "cuda"
-    need = (MIN_FREE_VRAM_GB if min_free_gb is None else min_free_gb) * 1024 ** 3
-    try:
-        free, _total = torch.cuda.mem_get_info()
-    except Exception:
-        return "cuda"
-    return "cuda" if free >= need else "cpu"
-
-
-# ──────────────────────────────────────────────
 # Index
 # ──────────────────────────────────────────────
 INDEX_NAME = "RAG_system"
 
 # ──────────────────────────────────────────────
-# Dynamic Settings & Tuning (Fetched dynamically from SQLite db)
+# Dynamic settings (DB -> default)
 # ──────────────────────────────────────────────
 _DEFAULTS = {
     "CHUNK_SIZE": 500,
@@ -77,53 +50,148 @@ _DEFAULTS = {
     "TOP_K_DISPLAY": 5,
     "RELEVANCE_THRESHOLD": 0.15,
     "BATCH_SIZE": 32,
-    "COMPRESSION_ENABLED": False,
-    "COMPRESSION_EMBEDDING_THRESHOLD": 0.45,
-    "COMPRESSION_TOP_N_SIMPLE": 5,
-    "COMPRESSION_TOP_N_COMPLEX": 12,
-    "COMPRESSION_MIN_SENTENCE_LENGTH": 10,
-    "AGENTIC_MAX_ITERATIONS": 3,
-    "AGENTIC_SUFFICIENCY_THRESHOLD": 0.7,
-    "AGENTIC_MAX_CHUNKS": 20,
 }
 
-import sqlite3
 
-def _get_setting_from_db(key, default):
+def _default_tokenizer() -> str:
+    """Thai word segmentation when pythainlp is installed, else dependency-free char n-grams."""
+    return "thai-newmm" if importlib.util.find_spec("pythainlp") else "char-ngram"
+
+
+def _s(v):  # str, blank -> None
+    v = str(v).strip()
+    return v or None
+
+
+def _f(v):
+    return float(v)
+
+
+def _i(v):
+    return int(float(v))
+
+
+def _prompt(v):
+    """Prompt override. Literal 'none' = explicitly no prefix; '\\n' becomes a newline."""
+    v = str(v)
+    if v.strip().lower() == "none":
+        return ""
+    return v.replace("\\n", "\n")
+
+
+# attr -> (db key, env var, default or callable, caster)
+# A blank DB value or blank env var counts as "unset".
+_MANAGED = {
+    "MODEL_EMBEDDING":      ("embedding_model",       "EMBEDDING_MODEL",       "Qwen/Qwen3-Embedding-0.6B", _s),
+    "MODEL_RERANKER":       ("reranker_model",        "RERANKER_MODEL",        "Qwen/Qwen3-Reranker-0.6B",  _s),
+    "RAG_DEVICE":           ("rag_device",            "RAG_DEVICE",            "auto",                      _s),
+    "MIN_FREE_VRAM_GB":     ("min_free_vram_gb",      "MIN_FREE_VRAM_GB",      2.0,                         _f),
+    # Optional per-model overrides (normally the model family decides these)
+    "EMBEDDING_QUERY_PROMPT": ("embedding_query_prompt", "EMBEDDING_QUERY_PROMPT", None,                    _prompt),
+    "EMBEDDING_DOC_PROMPT":   ("embedding_doc_prompt",   "EMBEDDING_DOC_PROMPT",   None,                    _prompt),
+    "EMBEDDING_MAX_SEQ_LENGTH": ("embedding_max_seq_length", "EMBEDDING_MAX_SEQ_LENGTH", None,              _i),
+    "RERANKER_MAX_LENGTH":  ("reranker_max_length",   "RERANKER_MAX_LENGTH",   512,                         _i),
+    # Keyword (BM25) slot
+    "KEYWORD_RETRIEVER":    ("keyword_retriever",     "KEYWORD_RETRIEVER",     "bm25",                      _s),
+    "BM25_VARIANT":         ("bm25_variant",          "BM25_VARIANT",          "okapi",                     _s),
+    "BM25_K1":              ("bm25_k1",               "BM25_K1",               1.5,                         _f),
+    "BM25_B":               ("bm25_b",                "BM25_B",                0.75,                        _f),
+    "KEYWORD_TOKENIZER":    ("keyword_tokenizer",     "KEYWORD_TOKENIZER",     _default_tokenizer,          _s),
+}
+
+
+def _db_raw(key):
+    """Raw string from the settings table, or None (no DB / no row / error)."""
     db_path = os.path.join(DATA_DIR, "bookmind.db")
     if not os.path.exists(db_path):
-        return default
+        return None
     try:
         with sqlite3.connect(db_path, timeout=5.0) as conn:
-            cursor = conn.execute("SELECT value FROM settings WHERE key = ?", (key,))
-            row = cursor.fetchone()
-            if row and row[0] is not None:
-                val = str(row[0])
-                if val.lower() == 'true': return True
-                if val.lower() == 'false': return False
-                try:
-                    if '.' in val:
-                        return float(val)
-                    return int(val)
-                except ValueError:
-                    return val
-            return default
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return None if (row is None or row[0] is None) else str(row[0])
     except Exception:
+        return None
+
+
+def _get_setting_from_db(key, default):
+    """Typed read used for the numeric tuning knobs in _DEFAULTS."""
+    val = _db_raw(key)
+    if val is None:
         return default
+    if val.lower() == "true":
+        return True
+    if val.lower() == "false":
+        return False
+    try:
+        return float(val) if "." in val else int(val)
+    except ValueError:
+        return val
+
+
+def resolve_managed_with_source(name):
+    """(value, source) for a managed setting; source is 'db' (saved in Settings), 'env' or 'default'."""
+    db_key, env, default, cast = _MANAGED[name]
+    for source, raw in (("db", _db_raw(db_key)), ("env", os.getenv(env))):
+        if raw is None:
+            continue
+        # prompt overrides: blank is a legitimate value only via the 'none' literal
+        if raw.strip() == "":
+            continue
+        try:
+            return cast(raw), source
+        except (TypeError, ValueError):
+            continue
+    return (default() if callable(default) else default), "default"
+
+
+def _resolve_managed(name):
+    return resolve_managed_with_source(name)[0]
+
 
 def __getattr__(name):
+    if name in _MANAGED:
+        return _resolve_managed(name)
     if name in _DEFAULTS:
         return _get_setting_from_db(name.lower(), _DEFAULTS[name])
+    if name == "FORCE_CPU_FOR_RAG":      # legacy name
+        return _resolve_managed("RAG_DEVICE") == "cpu"
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
-# ──────────────────────────────────────────────
-# LLM Generation (Gemini) & Query Transform (Groq)
-# ──────────────────────────────────────────────
-# Model settings are in core/config.py (loaded from .env)
-# API keys are managed by core/key_manager.py (round-robin rotation)
-from core.config import settings
-GEMINI_MODEL = settings.GEMINI_MODEL       # gemini-2.5-flash
-GROQ_MODEL = settings.GROQ_MODEL           # llama-3.3-70b-versatile
-ENABLE_HYDE = True                          # Enable HyDE query transform
+
+def resolve_model_path(name: str) -> str:
+    """
+    Turn a configured model name into something loadable.
+    An existing local path is used as is. Otherwise, if RAG_MODELS_DIR is set and contains
+    a folder named like the model ('org/name' -> 'org-name' or 'name'), that folder is used
+    (offline setups). Anything else is passed through as a Hugging Face model id.
+    """
+    if os.path.exists(name):
+        return name
+    root = os.getenv("RAG_MODELS_DIR")
+    if root:
+        for cand in (name.replace("/", "-"), name.split("/")[-1]):
+            p = os.path.join(root, cand)
+            if os.path.isdir(p):
+                return p
+    return name
 
 
+def pick_device(min_free_gb=None):
+    """Device for a RAG model: GPU when present and enough VRAM is free, else CPU."""
+    device = _resolve_managed("RAG_DEVICE")
+    if device == "cpu":
+        return "cpu"
+    try:
+        import torch
+    except ImportError:
+        return "cpu"
+    if not torch.cuda.is_available():
+        return "cpu"
+    if device == "cuda":
+        return "cuda"
+    need = (_resolve_managed("MIN_FREE_VRAM_GB") if min_free_gb is None else min_free_gb) * 1024 ** 3
+    try:
+        free, _total = torch.cuda.mem_get_info()
+    except Exception:
+        return "cuda"
+    return "cuda" if free >= need else "cpu"

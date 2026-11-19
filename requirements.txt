@@ -3,16 +3,15 @@ fastapi
 uvicorn
 python-multipart
 sse-starlette
-
-# LLM Providers
-google-genai
-groq
+httpx
 python-dotenv
 
 # RAG & Vector Search
-sentence-transformers
+sentence-transformers>=2.7
+transformers>=4.51
 faiss-cpu
 rank-bm25
+pythainlp
 torch
 numpy
 
@@ -22,15 +21,17 @@ openpyxl
 python-pptx
 python-docx
 PyMuPDF
+beautifulsoup4
+
+# Agent tools (web search / page reading)
+ddgs
+trafilatura
 
 # Utilities
 tqdm
 
-# Document parsing (HTML)
-beautifulsoup4
-
-# Discord bot
+# Discord bot (optional)
 discord.py
 
-# Web search (DuckDuckGo)
-duckduckgo-search
+# Tests
+pytest
