@@ -1,25 +1,29 @@
-
+"""Print the first chunks of the index and its meta (what built it)."""
+import json
 import os
-import sys
 import pickle
+import sys
 
-# Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config
+from core.retrieval.index_meta import IndexPaths, read_docs, read_meta
+
 
 def inspect():
-    data_path = os.path.join(config.STORAGE_DIR, f"{config.INDEX_NAME}_data.pkl")
-    if not os.path.exists(data_path):
+    paths = IndexPaths(config.STORAGE_DIR, config.INDEX_NAME)
+    if not os.path.exists(paths.data):
+        print("No index.")
         return
-
-    with open(data_path, "rb") as f:
+    print("meta:", json.dumps(read_meta(paths), ensure_ascii=False, indent=2))
+    with open(paths.data, "rb") as f:
         chunks = pickle.load(f)
-    
-    print("🔍 First 5 chunks samples:")
+    docs = read_docs(paths)
+    print(f"{len(chunks)} chunks, {len(docs.list_documents())} documents")
     for i in range(min(5, len(chunks))):
-        print(f"--- Chunk {i} ---")
-        print(chunks[i][:200]) # Show first 200 chars
+        print(f"--- Chunk {i} ({docs.info(i).get('title')}) ---")
+        print(chunks[i][:200])
+
 
 if __name__ == "__main__":
     inspect()

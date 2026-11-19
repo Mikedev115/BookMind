@@ -2,9 +2,12 @@
 Entry point: Interactive search mode.
 
 Usage:
-    python3 search.py
+    python3 scripts/search_cli.py
 """
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 from rag_searcher import RAGSearcher
 

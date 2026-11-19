@@ -5,61 +5,73 @@ Chat Routes — Endpoints for RAG Chat.
 from fastapi import APIRouter, Request, File, UploadFile
 # pyrefly: ignore [missing-import]
 from sse_starlette.sse import EventSourceResponse
-from api.sse_handlers import classic_event_generator, agentic_event_generator
-import os
-import uuid
-import config
+from api.sse_handlers import agent_event_generator
+import asyncio
+from core import library
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
 @router.post("/chat/upload_temp")
 async def upload_temp_file(file: UploadFile = File(...)):
+    """Chat attachment: kept in data/tmp (never in the library folder, so it is never indexed) and purged when old."""
     try:
-        ext = os.path.splitext(file.filename)[1]
-        unique_filename = f"{uuid.uuid4()}{ext}"
-        upload_dir = os.path.join(config.DATA_DIR, "uploads")
-        os.makedirs(upload_dir, exist_ok=True)
-        file_path = os.path.join(upload_dir, unique_filename)
-        
+        await asyncio.to_thread(library.purge_temp)
+        file_path = library.new_temp_path(file.filename)
+
         with open(file_path, "wb") as f:
             f.write(await file.read())
-            
+
         return {"status": "uploaded", "file_path": file_path, "original_name": file.filename}
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
+def _default_provider_model(provider=None, model=None):
+    """Fill provider/model from the provider layer (llm_manager defaults), then DB gen_provider/gen_model."""
+    from core.database import db
+    try:
+        from core.llm.manager import llm_manager
+        provider = provider or llm_manager.default_provider()
+        model = model or llm_manager.default_model(provider)
+    except Exception:
+        pass
+    provider = provider or db.get_setting("gen_provider") or "llamacpp"
+    if not model and provider == db.get_setting("gen_provider"):
+        model = db.get_setting("gen_model")
+    return provider, (model or None)
+
+
 @router.post("/ask")
 async def ask_endpoint(request: Request):
     """
-    Main RAG endpoint. SSE events: status, hyde, sources, token, done.
+    Main endpoint: runs the tool-calling agent and streams SSE events
+    (chat_id, session_init, status, step_start, token, reasoning, tool_call, tool_result,
+    sources, retry, error, cancelled, done).
+    Legacy body fields `mode` and `use_hyde` are accepted and ignored.
     """
     body = await request.json()
-    query = body.get("query", "").strip()
-    use_hyde = body.get("use_hyde", True)
-    mode = body.get("mode", "classic")
+    query = (body.get("query") or "").strip()
     provider = body.get("provider")
     model = body.get("model")
-    chat_id = body.get("chat_id") # Get chat_id from frontend
+    chat_id = body.get("chat_id")
     persona_id = body.get("persona_id")
     temp_file_path = body.get("temp_file_path")
     temp_file_name = body.get("temp_file_name")
-    use_web_search = body.get("use_web_search", False)
-    
+    if temp_file_path and not library.is_inside(library.temp_dir(), temp_file_path):
+        # the path comes from the client: only files this server stored as attachments may be read
+        return {"error": "ไฟล์แนบไม่ถูกต้อง กรุณาแนบไฟล์ใหม่"}
+    use_web_search = bool(body.get("use_web_search", False))
+
     from core.database import db
     if not persona_id:
         persona_id = db.get_setting("persona_id", "default")
-    if not provider:
-        provider = db.get_setting("gen_provider", "gemini")
-    if not model:
-        model = db.get_setting("gen_model")
+    provider, model = _default_provider_model(provider, model)
 
     if not query:
         return {"error": "กรุณาพิมพ์คำถาม"}
 
-    if mode == "agentic":
-        return EventSourceResponse(agentic_event_generator(query, use_hyde, provider, model, chat_id, persona_id, temp_file_path, temp_file_name, use_web_search))
-    else:
-        return EventSourceResponse(classic_event_generator(query, use_hyde, provider, model, chat_id, persona_id, temp_file_path, temp_file_name, use_web_search))
+    return EventSourceResponse(agent_event_generator(
+        query, provider, model, chat_id, persona_id, temp_file_path, temp_file_name, use_web_search,
+    ))
 
 @router.get("/chats")
 async def list_chats():
@@ -89,12 +101,6 @@ async def save_settings(request: Request):
     for key, value in data.items():
         db.set_setting(key, value)
     return {"status": "saved"}
-
-@router.get("/llm-models")
-async def get_llm_models():
-    """Get list of available models from all providers."""
-    from core.llm.manager import llm_manager
-    return llm_manager.get_all_available_models()
 
 @router.get("/personas")
 async def get_personas():

@@ -1,196 +1,192 @@
-import uuid
+"""
+SSE handler - wraps the agent run with SSE formatting and DB persistence.
+
+Events sent to the browser (SSE event name == agent event `type` unless noted):
+  chat_id, session_init, status            - sent by this module
+  step_start, token, reasoning, tool_call, tool_result, sources, retry, error, cancelled, done
+"""
 import json
+import threading
+from contextlib import aclosing
 import time
-import config
+import uuid
+from typing import Any, Dict, List, Optional
+
 from core.database import db
 from services.chat_service import chat_service
 
-async def classic_event_generator(query: str, use_hyde: bool, provider: str = "gemini", model: str = None, chat_id: str = None, persona_id: str = "default", temp_file_path: str = None, temp_file_name: str = None, use_web_search: bool = False):
-    """Wraps ChatService classic pipeline with SSE formatting and DB persistence."""
+
+def _sse(event: str, data: Dict[str, Any]) -> Dict[str, str]:
+    return {"event": event, "data": json.dumps(data, ensure_ascii=False, default=str)}
+
+
+def _int_setting(key: str, default: int = 0) -> int:
+    try:
+        return max(0, int(float(db.get_setting(key, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+class _RunState:
+    """Accumulates what the browser sees so the final AI message can be persisted."""
+
+    def __init__(self):
+        self.step_text: Dict[int, str] = {}
+        self.tool_steps = set()
+        self.sources: Dict[int, Dict[str, Any]] = {}
+        self.total_sources = 0
+        self.timeline: List[Dict[str, Any]] = []
+        self.pending_calls: Dict[str, Dict[str, Any]] = {}
+        self.done: Optional[Dict[str, Any]] = None
+        self.error: Optional[str] = None
+        self.cancelled = False
+
+    def add_token(self, step: int, text: str):
+        self.step_text[step] = self.step_text.get(step, "") + text
+
+    def add_sources(self, sources: List[Dict[str, Any]], total: Optional[int]):
+        for i, s in enumerate(sources or []):
+            self.sources[s.get("rank", len(self.sources) + i + 1)] = s
+        self.total_sources = max(total or 0, len(self.sources), self.total_sources)
+
+    def answer(self) -> str:
+        """Text after the last tool step; narration written before tool calls is not the answer."""
+        last_tool = max(self.tool_steps) if self.tool_steps else -1
+        tail = "".join(t for s, t in sorted(self.step_text.items()) if s > last_tool)
+        if tail.strip():
+            return tail
+        for s in sorted(self.step_text, reverse=True):
+            if self.step_text[s].strip():
+                return self.step_text[s]
+        return ""
+
+
+async def agent_event_generator(
+    query: str,
+    provider: str,
+    model: Optional[str] = None,
+    chat_id: Optional[str] = None,
+    persona_id: str = "default",
+    temp_file_path: Optional[str] = None,
+    temp_file_name: Optional[str] = None,
+    use_web_search: bool = False,
+):
+    """Run the agent for `query`; yield SSE dicts; persist the user and final AI message."""
     t_start = time.time()
-    
-    if not chat_id:
-        chat_id = str(uuid.uuid4())
-        db.create_chat(chat_id, title=query[:50]) # Use query as initial title
-    
-    # 1. Save User Message
-    db.add_message(chat_id, "user", query)
-    
-    # Send chat_id to frontend first
-    yield {"event": "chat_id", "data": json.dumps({"chat_id": chat_id})}
 
-    # Emit session_init event with persona metadata
-    from services.persona_service import persona_service
-    p_config = persona_service.get_persona(persona_id)
-    yield {"event": "session_init", "data": json.dumps({"persona": p_config.get("meta", {})})}
-
-    full_ai_response = ""
-    async for event in chat_service.run_classic_pipeline(query, use_hyde, provider, model, persona_id=persona_id, temp_file_path=temp_file_path, temp_file_name=temp_file_name, use_web_search=use_web_search, chat_id=chat_id):
-        e_type = event.get("type")
-        
-        if e_type == "status":
-            yield {"event": "status", "data": json.dumps({"stage": event["stage"], "message": event["message"]})}
-        
-        elif e_type == "hyde":
-            yield {"event": "hyde", "data": json.dumps({"hyde_query": event["hyde_query"], "time": event["time"]})}
-            
-        elif e_type == "sources":
-            results = event["results"]
-            sources = []
-            for i, (text, score) in enumerate(results[:config.TOP_K_DISPLAY]):
-                title = text.split("]")[0].lstrip("[") if "[" in text else "ไม่ระบุ"
-                sources.append({
-                    "rank": i + 1,
-                    "title": title,
-                    "text": text[:300],
-                    "score": round(float(score), 3),
-                })
-            yield {"event": "sources", "data": json.dumps({"sources": sources, "search_time": round(event["search_time"], 3)}, ensure_ascii=False)}
-            
-        elif e_type == "token":
-            token = event["text"]
-            full_ai_response += token
-            yield {"event": "token", "data": json.dumps({"text": token})}
-            
-        elif e_type == "done":
-            event["total_time"] = round(time.time() - t_start, 2)
-            db.add_message(chat_id, "ai", full_ai_response, metadata=event)
-            yield {"event": "done", "data": json.dumps(event)}
-
-async def agentic_event_generator(query: str, use_hyde: bool, provider: str = "gemini", model: str = None, chat_id: str = None, persona_id: str = "default", temp_file_path: str = None, temp_file_name: str = None, use_web_search: bool = False):
-    """Wraps ChatService agentic pipeline with SSE formatting and DB persistence."""
-    t_start = time.time()
-    stage_times = {
-        "decompose": 0,
-        "search": 0,
-        "evaluate": 0,
-        "synthesize": 0
-    }
-    
     if not chat_id:
         chat_id = str(uuid.uuid4())
         db.create_chat(chat_id, title=query[:50])
-    
-    db.add_message(chat_id, "user", query)
-    yield {"event": "chat_id", "data": json.dumps({"chat_id": chat_id})}
+        chat_history: List[Dict[str, Any]] = []
+    else:
+        chat_history = db.get_messages(chat_id)   # read before the current message is stored
 
-    # Emit session_init event with persona metadata
+    db.add_message(chat_id, "user", query)
+    yield _sse("chat_id", {"chat_id": chat_id})
+
     from services.persona_service import persona_service
     p_config = persona_service.get_persona(persona_id)
-    yield {"event": "session_init", "data": json.dumps({"persona": p_config.get("meta", {})})}
+    yield _sse("session_init", {"persona": p_config.get("meta", {})})
+    yield _sse("status", {"stage": "agent", "message": "กำลังคิด..."})
 
-    full_ai_response = ""
-    last_stage_time = time.time()
-    
-    async for event_wrapper in chat_service.run_agentic_pipeline(query, use_hyde, provider, model, persona_id=persona_id, temp_file_path=temp_file_path, temp_file_name=temp_file_name, use_web_search=use_web_search, chat_id=chat_id):
-        now = time.time()
-        
-        if event_wrapper["type"] == "status":
-            yield {"event": "status", "data": json.dumps({"stage": event_wrapper["stage"], "message": event_wrapper["message"]})}
-            continue
-            
-        event = event_wrapper["event"]
-        
-        if event.event_type in ["decomposed", "decompose"]:
-            duration = now - last_stage_time
-            stage_times["decompose"] = round(duration, 2)
-            last_stage_time = now
-            
-            d = event.data
-            msg = f"🔀 แยกเป็น {len(d['sub_queries'])} sub-queries"
-            yield {
-                "event": "decompose",
-                "data": json.dumps({
-                    "query_type": d["query_type"],
-                    "sub_queries": d["sub_queries"],
-                    "reasoning": d["reasoning"],
-                    "message": msg,
-                    "time": stage_times["decompose"]
-                }, ensure_ascii=False),
-            }
+    state = _RunState()
+    cancel = threading.Event()
+    persisted = False
 
-        elif event.event_type in ["search_started", "search_start"]:
-            last_stage_time = now # Reset for search duration
-            d = event.data
-            msg = f"🔍 ค้นหารอบ {d['iteration']}/{d['total_iterations']}: {d['query'][:80]}"
-            yield {
-                "event": "status", "data": json.dumps({"stage": "search", "message": msg})
-            }
+    def persist():
+        nonlocal persisted
+        if persisted:
+            return
+        persisted = True
+        text = state.answer()
+        if not text.strip():
+            return
+        done = state.done or {}
+        meta = {
+            "mode": "agent",
+            "provider": provider,
+            "model": model,
+            "steps": done.get("steps"),
+            "tool_calls": done.get("tool_calls"),
+            "finish": done.get("finish") or ("cancelled" if state.cancelled else "error" if state.error else None),
+            "duration": done.get("duration"),
+            "usage": done.get("usage"),
+            "total_time": round(time.time() - t_start, 2),
+            "sources": [state.sources[k] for k in sorted(state.sources)],
+            "total_sources": state.total_sources,
+            "timeline": state.timeline,
+        }
+        if state.error:
+            meta["error"] = state.error
+        db.add_message(chat_id, "ai", text, metadata=meta)
 
-        elif event.event_type in ["search_completed", "search_done"]:
-            duration = now - last_stage_time
-            stage_times["search"] += duration
-            last_stage_time = now
-            
-            d = event.data
-            yield {
-                "event": "search_done",
-                "data": json.dumps({
-                    "iteration": d["iteration"],
-                    "query": d["query"],
-                    "num_results": d["num_results"],
-                    "time": round(duration, 2)
-                }, ensure_ascii=False),
-            }
+    try:
+        stream = chat_service.run_agent_stream(
+            query,
+            chat_history=chat_history,
+            provider=provider,
+            model=model,
+            persona_id=persona_id,
+            use_web_search=use_web_search,
+            attachment_path=temp_file_path,
+            attachment_name=temp_file_name,
+            chat_id=chat_id,
+            max_steps=_int_setting("agent_max_steps", 0),
+            cancel=cancel,
+        )
+        async with aclosing(stream) as events:
+            async for event in events:
+                e_type = event.get("type")
+                data = {k: v for k, v in event.items() if k != "type"}
 
-        elif event.event_type in ["evaluation_completed", "evaluate"]:
-            duration = now - last_stage_time
-            stage_times["evaluate"] += duration
-            last_stage_time = now
-            
-            d = event.data
-            status = "✅ ข้อมูลเพียงพอ" if d["is_sufficient"] else f"🔄 ยังไม่ครบ (confidence={d['confidence']:.0%})"
-            yield {
-                "event": "evaluate",
-                "data": json.dumps({
-                    "is_sufficient": d["is_sufficient"],
-                    "message": status,
-                    "time": round(duration, 2)
-                }, ensure_ascii=False),
-            }
+                if e_type == "token":
+                    state.add_token(int(event.get("step") or 0), event.get("text", ""))
+                elif e_type == "tool_call":
+                    state.tool_steps.add(int(event.get("step") or 0))
+                    state.pending_calls[event.get("id")] = event
+                elif e_type == "tool_result":
+                    call = state.pending_calls.pop(event.get("id"), {})
+                    state.timeline.append({
+                        "step": event.get("step"),
+                        "name": event.get("name"),
+                        "title": event.get("title"),
+                        "arguments": call.get("arguments"),
+                        "error": event.get("error"),
+                        "duration": event.get("duration"),
+                    })
+                elif e_type == "sources":
+                    state.add_sources(event.get("sources") or [], event.get("total"))
+                    data["total"] = state.total_sources
+                elif e_type == "error":
+                    state.error = event.get("message")
+                elif e_type == "cancelled":
+                    state.cancelled = True
+                elif e_type == "done":
+                    state.done = dict(event)
+                    data = dict(data)
+                    data["total_time"] = round(time.time() - t_start, 2)
+                    data["provider"] = provider
+                    data["model"] = model
+                    data["sources_total"] = state.total_sources
+                    persist()
+                elif e_type in ("step_start", "reasoning", "retry"):
+                    pass
+                else:
+                    continue   # unknown event types are not forwarded
 
-        elif event.event_type == "synthesis_started":
-            last_stage_time = now
-            d = event.data
-            sources = []
-            for i, chunk in enumerate(d.get("display_chunks", [])):
-                title = chunk.metadata.get("title", "ไม่ระบุ")
-                sources.append({
-                    "rank": i + 1,
-                    "title": title,
-                    "text": chunk.text[:300],
-                    "score": round(float(chunk.score), 3) if hasattr(chunk, 'score') else 0,
-                })
+                yield _sse(e_type, data)
 
-            yield {
-                "event": "sources",
-                "data": json.dumps({"sources": sources, "total_chunks": d.get("total_chunks", 0)}),
-            }
-            yield {
-                "event": "status",
-                "data": json.dumps({"stage": "generate", "message": "🤖 กำลังสรุปคำตอบ..."}),
-            }
-
-        elif event.event_type == "token":
-            chunk = event.data["text"]
-            text = chunk.text if hasattr(chunk, 'text') else str(chunk)
-            full_ai_response += text
-            yield {"event": "token", "data": json.dumps({"text": text})}
-
-        elif event.event_type in ["completed", "done"]:
-            total_time = now - t_start
-            stage_times["synthesize"] = round(now - last_stage_time, 2)
-            
-            result_obj = event.data.get("result")
-            meta = {
-                "mode": "agentic",
-                "provider": provider,
-                "model": model,
-                "total_time": round(total_time, 2),
-                "stage_times": {k: round(v, 2) for k, v in stage_times.items()},
-                "iterations": getattr(result_obj, 'iterations', 1),
-                "total_chunks": getattr(result_obj, 'total_chunks', 0),
-            }
-            
-            db.add_message(chat_id, "ai", full_ai_response, metadata=meta)
-            yield {"event": "done", "data": json.dumps(meta)}
+        if state.done is None:
+            # Runner ended without `done` (error / cancel): still close the stream for the client.
+            persist()
+            finish = "cancelled" if state.cancelled else "error"
+            yield _sse("done", {
+                "finish": finish, "provider": provider, "model": model,
+                "total_time": round(time.time() - t_start, 2),
+                "steps": None, "tool_calls": len(state.timeline),
+            })
+    finally:
+        cancel.set()
+        if state.done is None and not state.error:
+            state.cancelled = True
+        persist()   # also runs on client disconnect: keeps the partial answer

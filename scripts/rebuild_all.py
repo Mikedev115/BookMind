@@ -8,6 +8,7 @@ import shutil
 # Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from core import library
 from core.database import db
 from core.ingestor import Ingestor
 import config
@@ -35,6 +36,10 @@ async def rebuild():
         return
 
     files = [f for f in os.listdir(upload_dir) if os.path.isfile(os.path.join(upload_dir, f))]
+    skipped = [f for f in files if library.is_temp_name(f)]   # chat attachments from older versions
+    files = [f for f in files if f not in skipped]
+    for f in skipped:
+        print(f"   ⏭️ Skipped chat attachment: {f}")
     print(f"📂 Found {len(files)} files to process.")
 
     ingestor = Ingestor()
