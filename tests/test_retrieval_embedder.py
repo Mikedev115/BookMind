@@ -119,3 +119,107 @@ def test_defaults_are_qwen3_and_settings_override(monkeypatch):
 def test_max_seq_length_is_capped_by_family():
     assert resolve_spec("intfloat/multilingual-e5-large").max_seq_length == 512
     assert resolve_spec("Qwen/Qwen3-Embedding-0.6B", max_seq_override=2048).max_seq_length == 2048
+
+
+# ── Qwen3-VL-Embedding: the instruction goes in as encode(prompt=...), not as a text prefix ──
+def test_qwen3_vl_embedding_gets_a_retrieval_instruction_for_queries_only():
+    emb, model = make("Qwen/Qwen3-VL-Embedding-2B", prompts={"default": "Represent the user's input."})
+    assert emb.spec.family == "qwen3-vl-embedding"
+    emb.embed_queries(["hello"])
+    emb.embed_documents(["doc one"])
+    assert model.calls[0][0] == ["hello"] and model.calls[0][1]["prompt"].startswith("Retrieve relevant")
+    assert model.calls[1][0] == ["doc one"] and "prompt" not in model.calls[1][1]     # the model's own default prompt applies
+    assert "prompt_name" not in model.calls[0][1]
+    d = emb.describe()
+    assert d["family"] == "qwen3-vl-embedding" and d["query_format"].startswith("instruction:") and d["document_format"] == "none"
+
+
+def test_qwen3_vl_family_is_not_confused_with_text_qwen3_embedding():
+    assert family_for("Qwen/Qwen3-VL-Embedding-2B").name == "qwen3-vl-embedding"
+    assert family_for("Qwen/Qwen3-Embedding-0.6B").name == "qwen3-embedding"
+    assert family_for("/models/qwen3_vl_embedding_2b").name == "qwen3-vl-embedding"
+
+
+def test_prompt_overrides_replace_the_vl_instruction(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_QUERY_PROMPT", "Q: ")
+    monkeypatch.setenv("EMBEDDING_DOC_PROMPT", "D: ")
+    emb, model = make("Qwen/Qwen3-VL-Embedding-2B")
+    emb.embed_queries(["hello"])
+    emb.embed_documents(["doc"])
+    assert model.calls[0][0] == ["Q: hello"] and "prompt" not in model.calls[0][1]
+    assert model.calls[1][0] == ["D: doc"] and "prompt" not in model.calls[1][1]
+
+
+# ── a GPU that runs out of memory must not kill an index build ──
+class OutOfMemoryError(RuntimeError):          # same class name torch.cuda.OutOfMemoryError has
+    pass
+
+
+class OOMModel(FakeSTModel):
+    """Fails while batch_size > fits_batch (or at all while on 'cuda' when fits_batch == 0)."""
+    def __init__(self, fits_batch):
+        super().__init__()
+        self.fits_batch, self.where, self.moved = fits_batch, "cuda", False
+
+    def encode(self, texts, **kw):
+        if self.where == "cuda" and kw.get("batch_size", 1) > self.fits_batch:
+            raise OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB")
+        return super().encode(texts, **kw)
+
+    def to(self, device):
+        self.where, self.moved = device, True
+
+    def float(self):
+        return self
+
+
+def test_oom_halves_the_batch_until_it_fits():
+    model = OOMModel(fits_batch=8)
+    emb = SentenceTransformerEmbedder("some-org/m", model=model)
+    emb.device = "cuda"
+    out = emb.embed_documents(["a", "b", "c"], batch_size=32)
+    assert out.shape == (3, 4) and not model.moved
+    assert [c[1]["batch_size"] for c in model.calls] == [8]
+
+
+def test_oom_at_batch_one_moves_the_model_to_the_cpu():
+    model = OOMModel(fits_batch=0)
+    emb = SentenceTransformerEmbedder("some-org/m", model=model)
+    emb.device = "cuda"
+    out = emb.embed_documents(["a", "b"], batch_size=4)
+    assert out.shape == (2, 4) and model.moved and model.where == "cpu" and emb.device == "cpu"
+
+
+def test_oom_on_the_cpu_is_not_swallowed():
+    model = OOMModel(fits_batch=0)
+    model.where = "cpu"
+    model.encode = lambda texts, **kw: (_ for _ in ()).throw(OutOfMemoryError("out of memory"))
+    emb = SentenceTransformerEmbedder("some-org/m", model=model)
+    emb.device = "cpu"
+    with pytest.raises(OutOfMemoryError):
+        emb.embed_documents(["a"], batch_size=2)
+
+
+def test_other_errors_are_not_treated_as_oom():
+    model = FakeSTModel()
+    model.encode = lambda texts, **kw: (_ for _ in ()).throw(ValueError("bad input"))
+    emb = SentenceTransformerEmbedder("some-org/m", model=model)
+    with pytest.raises(ValueError):
+        emb.embed_queries(["x"])
+
+
+def test_device_choice_uses_the_models_real_size(monkeypatch):
+    import types
+    from core.retrieval import local_models
+    fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(mem_get_info=lambda: (4 * 1024 ** 3, 8 * 1024 ** 3)))
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setattr(local_models, "estimated_weights_bytes", lambda ref: 4 * 1024 ** 3)
+    cfg = types.SimpleNamespace(pick_device=lambda: "cuda", RAG_DEVICE="auto")
+    assert SentenceTransformerEmbedder._device_for("big/model", cfg) == "cpu"           # 4 GB model, 4 GB free
+    monkeypatch.setattr(local_models, "estimated_weights_bytes", lambda ref: 1 * 1024 ** 3)
+    assert SentenceTransformerEmbedder._device_for("small/model", cfg) == "cuda"
+    cfg.RAG_DEVICE = "cuda"                                                              # forced: respected
+    monkeypatch.setattr(local_models, "estimated_weights_bytes", lambda ref: 40 * 1024 ** 3)
+    assert SentenceTransformerEmbedder._device_for("huge/model", cfg) == "cuda"
+    cfg.RAG_DEVICE, cfg.pick_device = "auto", (lambda: "cpu")
+    assert SentenceTransformerEmbedder._device_for("any/model", cfg) == "cpu"
