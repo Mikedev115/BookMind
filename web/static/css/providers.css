@@ -1,0 +1,18 @@
+/* Providers page — layout only (components + the add/edit sheet live in theme.css / providers_ui.js) */
+.pv-row { align-items: flex-start; }
+.pv-row.is-off .avatar, .pv-row.is-off .pv-name { opacity: .6; }
+.pv-row .avatar { margin-top: 2px; }
+.pv-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pv-id { font-family: var(--mono); font-size: var(--fs-xs); font-weight: 400; color: var(--text-3); }
+.pv-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pv-meta { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 6px; font-size: var(--fs-sm); color: var(--text-3); line-height: 1.6; }
+.pv-meta span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pv-meta code { font-family: var(--mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.pv-actions { align-self: center; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 600px) {
+    .pv-row { flex-wrap: wrap; }
+    .pv-row .row-text { flex-basis: calc(100% - 44px); }
+    .pv-actions { align-self: stretch; justify-content: flex-start; }
+    .pv-actions .btn-sm { padding-inline: 10px; }
+    .pv-actions .switch { margin-left: auto; }
+}

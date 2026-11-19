@@ -1,5 +1,6 @@
 // chat_files.js
 // Handles temporary file uploads for the chat session
+import { toast } from './toast.js?v=1';
 
 let currentTempFilePath = null;
 let currentFileName = null;
@@ -25,8 +26,8 @@ export function initChatFiles() {
 
         currentFileName = file.name;
         currentFileType = file.type;
-        fileNameSpan.textContent = `📎 ${file.name}`;
-        previewContainer.style.display = 'flex';
+        fileNameSpan.textContent = file.name;
+        previewContainer.hidden = false;
 
         if (file.type.startsWith('image/')) {
             const reader = new FileReader();
@@ -52,12 +53,12 @@ export function initChatFiles() {
                 currentTempFilePath = data.file_path;
                 console.log('File uploaded successfully:', currentTempFilePath);
             } else {
-                alert('Upload failed: ' + (data.error || 'Unknown error'));
+                toast('แนบไฟล์ไม่สำเร็จ: ' + (data.error || 'ไม่ทราบสาเหตุ'), 'bad');
                 clearFile();
             }
         } catch (error) {
             console.error('Error uploading file:', error);
-            alert('Error uploading file');
+            toast('แนบไฟล์ไม่สำเร็จ ลองใหม่อีกครั้ง', 'bad');
             clearFile();
         }
     });
@@ -91,5 +92,5 @@ export function clearFile() {
     currentFileType = null;
     if (fileInput) fileInput.value = '';
     if (fileNameSpan) fileNameSpan.textContent = '';
-    if (previewContainer) previewContainer.style.display = 'none';
+    if (previewContainer) previewContainer.hidden = true;
 }
