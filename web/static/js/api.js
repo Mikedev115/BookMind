@@ -32,13 +32,14 @@ export const API = {
         return await response.json();
     },
 
-    async ask({ query, use_hyde, mode, provider, model, chat_id, persona_id, temp_file_path, temp_file_name, use_web_search }) {
+    async ask({ query, provider, model, chat_id, persona_id, temp_file_path, temp_file_name, use_web_search }, signal) {
         const response = await fetch('/api/ask', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query, use_hyde, mode, provider, model, chat_id, persona_id, temp_file_path, temp_file_name, use_web_search })
+            body: JSON.stringify({ query, provider, model, chat_id, persona_id, temp_file_path, temp_file_name, use_web_search }),
+            signal
         });
-        if (!response.ok) throw new Error('API request failed');
+        if (!response.ok) throw new Error(`API request failed (${response.status})`);
         return response;
     },
 
@@ -54,6 +55,12 @@ export const API = {
 
     async deleteChat(chatId) {
         const response = await fetch(`/api/chats/${chatId}`, { method: 'DELETE' });
+        return await response.json();
+    },
+
+    async fetchRagModels() {
+        const response = await fetch('/api/rag-models');
+        if (!response.ok) throw new Error(`API request failed (${response.status})`);
         return await response.json();
     },
 

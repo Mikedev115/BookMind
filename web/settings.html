@@ -2,1157 +2,381 @@
 <html lang="th">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
     <title>ตั้งค่าระบบ | BookMind</title>
-    
-    <!-- Fonts & Icons -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    
-    <!-- CSS Modules -->
-    <link rel="stylesheet" href="/static/css/base.css">
-    <link rel="stylesheet" href="/static/css/layout.css">
-    <link rel="stylesheet" href="/static/css/settings.css">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="/static/js/theme.js?v=1"></script>
+    <link rel="stylesheet" href="/static/css/theme.css?v=4">
+    <link rel="stylesheet" href="/static/css/settings.css?v=3">
 </head>
-<body class="theme-dark">
-    <div class="settings-container">
-        <div class="settings-header">
-            <a href="/" class="back-btn"><i class="fas fa-arrow-left"></i> กลับหน้าหลัก</a>
-            <h1>ตั้งค่าระบบ</h1>
+<body>
+    <header class="page-header" data-title="ตั้งค่า"></header>
+
+    <main class="page-main">
+        <p class="page-lead">ปรับโมเดลตอบคำถาม การค้นหา และการทำงานของ Agent</p>
+        <div class="seg seg-full tabs" role="tablist" aria-label="หมวดการตั้งค่า">
+            <button class="seg-btn settings-tab-btn active" role="tab" id="tabbtn-models" aria-selected="true" aria-controls="tab-models" data-tab="models">ตัวตอบ (LLM)</button>
+            <button class="seg-btn settings-tab-btn" role="tab" id="tabbtn-rag" aria-selected="false" aria-controls="tab-rag" data-tab="rag" tabindex="-1">โมเดล RAG</button>
+            <button class="seg-btn settings-tab-btn" role="tab" id="tabbtn-persona" aria-selected="false" aria-controls="tab-persona" data-tab="persona" tabindex="-1">Agent</button>
         </div>
 
-        <!-- Top Settings Navbar -->
-        <div class="settings-top-nav">
-            <button class="settings-tab-btn active" data-tab="models">
-                <i class="fas fa-brain"></i> AI Models (ค่ายโมเดล)
-            </button>
-            <button class="settings-tab-btn" data-tab="rag">
-                <i class="fas fa-sliders-h"></i> RAG & Search Tuning
-            </button>
-            <button class="settings-tab-btn" data-tab="persona">
-                <i class="fas fa-user-tag"></i> AI Persona (บทบาท)
-            </button>
-        </div>
-
-        <div class="settings-layout">
-            <!-- Content Area -->
-            <div class="settings-content-area">
-                
-                <!-- ── TAB: Models ── -->
-                <div id="tab-models" class="settings-tab-panel active">
-                    <!-- ── HyDE Section ── -->
-                    <div class="settings-section">
-                        <div class="section-header">
-                            <h2>🪄 HyDE Settings (Query Expansion)</h2>
-                        </div>
-                        <div id="hydeContent" class="section-content">
-                            <div class="form-row">
-                                <div class="form-group">
-                                    <label>เลือกค่ายโมเดล</label>
-                                    <select id="hydeProvider" class="form-select"></select>
-                                </div>
-                                <div class="form-group">
-                                    <label>เลือกโมเดล</label>
-                                    <select id="hydeModel" class="form-select"></select>
-                                </div>
-                            </div>
+        <!-- ── TAB: ตัวตอบ (LLM) ── -->
+        <section id="tab-models" class="settings-tab-panel active" role="tabpanel" aria-labelledby="tabbtn-models">
+            <div class="group" id="genContent">
+                <h2 class="group-title">ตัวตอบ (LLM) — โมเดลที่ใช้ตอบคำถามและเรียกเครื่องมือ</h2>
+                <div class="card" id="card-llm">
+                    <div class="row-block">
+                        <div class="callout">
+                            <svg class="ic"><use href="/static/icons.svg#i-info"></use></svg>
+                            <div>ค่าเริ่มต้นของโมเดลตอบ (เลือกสลับได้จากหน้าแชทด้วย) — เพิ่มผู้ให้บริการหรือโมเดลได้จากรายการด้านล่างโดยไม่ต้องออกจากหน้านี้ โมเดลต้องรองรับ tool calling (llama-server ต้องเปิด <code>--jinja</code>)</div>
                         </div>
                     </div>
-
-                    <!-- ── Web Search HyDE Section ── -->
-                    <div class="settings-section">
-                        <div class="section-header">
-                            <h2>🌐 Web Search HyDE Settings (ตัวแปลงคำค้นหาสำหรับเว็บ)</h2>
+                    <div class="row">
+                        <div class="row-text">
+                            <label class="row-title" for="genProvider">ผู้ให้บริการ</label>
+                            <div class="row-desc">เลือก “+ เพิ่มผู้ให้บริการ…” ท้ายรายการเพื่อเพิ่มรายใหม่</div>
                         </div>
-                        <div id="webHydeContent" class="section-content">
-                            <div class="form-row">
-                                <div class="form-group">
-                                    <label>เลือกค่ายโมเดล</label>
-                                    <select id="webHydeProvider" class="form-select"></select>
-                                </div>
-                                <div class="form-group">
-                                    <label>เลือกโมเดล</label>
-                                    <select id="webHydeModel" class="form-select"></select>
-                                </div>
-                            </div>
+                        <div class="row-control"><select id="genProvider" class="select"></select></div>
+                    </div>
+                    <div class="row">
+                        <div class="row-text">
+                            <label class="row-title" for="genModel">โมเดล</label>
+                            <div class="row-desc">รีเฟรชรายการจากผู้ให้บริการ หรือเพิ่มรหัสโมเดลเอง</div>
+                        </div>
+                        <div class="row-control">
+                            <select id="genModel" class="select"></select>
+                            <button class="icon-btn" id="genModelRefresh" type="button" aria-label="รีเฟรชรายการโมเดลของผู้ให้บริการนี้" title="รีเฟรชรายการโมเดล"><svg class="ic"><use href="/static/icons.svg#i-refresh"></use></svg></button>
                         </div>
                     </div>
-
-                    <!-- ── Agentic Brain Section ── -->
-                    <div class="settings-section">
-                        <div class="section-header">
-                            <h2>🔬 Agentic Brain (Decomposer & Evaluator)</h2>
-                        </div>
-                        <div id="agenticContent" class="section-content">
-                            <div class="form-row">
-                                <div class="form-group">
-                                    <label>เลือกค่ายโมเดล</label>
-                                    <select id="agenticProvider" class="form-select"></select>
-                                </div>
-                                <div class="form-group">
-                                    <label>เลือกโมเดล</label>
-                                    <select id="agenticModel" class="form-select"></select>
-                                </div>
-                            </div>
-                            <p class="help-text">
-                                * โมเดลส่วนนี้ใช้สำหรับการวิเคราะห์และประเมินความเพียงพอของข้อมูลในโหมด Agentic
-                            </p>
-                        </div>
+                    <div class="row row-foot">
+                        <a href="/providers" class="btn btn-ghost btn-sm"><svg class="ic"><use href="/static/icons.svg#i-server"></use></svg> จัดการผู้ให้บริการ</a>
+                        <span class="spacer"></span>
+                        <button class="btn btn-primary btn-sm card-save-btn" data-card="llm" type="button">บันทึกเฉพาะส่วนนี้</button>
                     </div>
-
-                    <!-- ── Generation Section ── -->
-                    <div class="settings-section">
-                        <div class="section-header">
-                            <h2>🧠 Generation Settings (คำตอบหลัก)</h2>
-                        </div>
-                        <div id="genContent" class="section-content">
-                            <div class="form-row">
-                                <div class="form-group">
-                                    <label>เลือกค่ายโมเดล</label>
-                                    <select id="genProvider" class="form-select"></select>
-                                </div>
-                                <div class="form-group">
-                                    <label>เลือกโมเดล</label>
-                                    <select id="genModel" class="form-select"></select>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ── TAB: RAG & Search Tuning ── -->
-                <div id="tab-rag" class="settings-tab-panel">
-                    <div class="settings-section">
-                        <div class="section-header">
-                            <h2>📊 RAG Tuning & Data Controls (การจูนระบบความรู้และการค้นหา)</h2>
-                        </div>
-                        
-                        <div id="ragContent" class="section-content">
-                            <!-- ── Search Presets ── -->
-                            <div class="presets-section">
-                                <div class="presets-label-row">
-                                    <div class="presets-label">
-                                        <i class="fas fa-sliders-h"></i> ระดับโปรไฟล์การค้นหาแนะนำ (Search Presets)
-                                    </div>
-                                </div>
-                                <div class="presets-grid">
-                                    <div class="preset-card" data-preset="1">
-                                        <div class="preset-level">Level 1</div>
-                                        <div class="preset-title">เร็วและประหยัด</div>
-                                    </div>
-                                    <div class="preset-card" data-preset="2">
-                                        <div class="preset-level">Level 2</div>
-                                        <div class="preset-title">มาตรฐาน (สมดุล)</div>
-                                    </div>
-                                    <div class="preset-card" data-preset="3">
-                                        <div class="preset-level">Level 3</div>
-                                        <div class="preset-title">เจาะลึก/เน้นบริบท</div>
-                                    </div>
-                                    <div class="preset-card" data-preset="4">
-                                        <div class="preset-level">Level 4</div>
-                                        <div class="preset-title">ความแม่นยำสูง</div>
-                                    </div>
-                                    <div class="preset-card" data-preset="5">
-                                        <div class="preset-level">Level 5</div>
-                                        <div class="preset-title">วิเคราะห์ขั้นสูง</div>
-                                    </div>
-                                    <div class="preset-card preset-custom" id="presetCardCustom">
-                                        <div class="preset-level">Custom</div>
-                                        <div class="preset-title">กำหนดเอง</div>
-                                    </div>
-                                </div>
-                                <div class="preset-desc-panel" id="presetDescPanel">
-                                    <strong>โปรไฟล์การค้นหาสำเร็จรูป</strong>
-                                    <span>คลิกเลือกระดับโปรไฟล์ที่เหมาะสมกับลักษณะการทำงานที่ท่านต้องการ</span>
-                                </div>
-                            </div>
-
-                            <!-- ── RAG Wizard Step Tabs Nav ── -->
-                            <div class="rag-steps-nav">
-                                <div class="rag-step-btn active" data-step="prep">1. Data Preparation (การเตรียมข้อมูล)</div>
-                                <div class="rag-step-btn" data-step="retrieval">2. Retrieval Strategy (การค้นหาข้อมูล)</div>
-                                <div class="rag-step-btn" data-step="generation">3. Generation & Rerank (การประมวลผลคำตอบ)</div>
-                            </div>
-
-                            <!-- ── STEP 1: Data Preparation ── -->
-                            <div id="step-prep" class="rag-step-panel active">
-                                <div class="form-row">
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>ขนาดชิ้นส่วนข้อมูล (Chunk Size - ตัวอักษร)</label>
-                                            <span class="slider-val-badge" id="chunkSizeBadge">500 ตัวอักษร</span>
-                                        </div>
-                                        <input type="range" id="chunkSize" min="100" max="2000" step="50" value="500">
-                                        <small class="help-text">* ความกว้างของกล่องข้อความที่จะแบ่ง มีผลเมื่อนำเข้าข้อมูลใหม่</small>
-                                    </div>
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>ความคาบเกี่ยวของข้อมูล (Chunk Overlap - ตัวอักษร)</label>
-                                            <span class="slider-val-badge" id="chunkOverlapBadge">100 ตัวอักษร</span>
-                                        </div>
-                                        <input type="range" id="chunkOverlap" min="0" max="500" step="10" value="100">
-                                        <small class="help-text">* ส่วนเหลื่อมล้ำที่ช่วยรักษาประเด็นสำคัญไม่ให้ขาดระหว่างรอยต่อ</small>
-                                    </div>
-                                </div>
-
-                                <!-- Interactive Chunk Overlap Previewer -->
-                                <div class="chunk-preview-container">
-                                    <div class="chunk-preview-bar">
-                                        <div class="chunk-part chunk-a" id="visualChunkA" style="width: 45%;">Unique Chunk A</div>
-                                        <div class="chunk-part chunk-overlap" id="visualOverlap" style="width: 10%;">Overlap Area</div>
-                                        <div class="chunk-part chunk-b" id="visualChunkB" style="width: 45%;">Unique Chunk B</div>
-                                    </div>
-                                    <div class="chunk-labels">
-                                        <span>📦 ชิ้นข้อความ A</span>
-                                        <span id="visualOverlapLabel">ส่วนทับซ้อน (Overlap): 100 ตัวอักษร</span>
-                                        <span>📦 ชิ้นข้อความ B</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- ── STEP 2: Retrieval Strategy ── -->
-                            <div id="step-retrieval" class="rag-step-panel">
-                                <div class="form-row">
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>จำนวนข้อมูลที่ดึงมาวิเคราะห์ (Top-K Retrieval)</label>
-                                            <span class="slider-val-badge" id="topKRetrievalBadge">10 ชิ้นข้อมูล</span>
-                                        </div>
-                                        <input type="range" id="topKRetrieval" min="1" max="50" step="1" value="10">
-                                        <small class="help-text">* จำนวนแคนดิเดตแรกสุดที่จะถูกคัดกรองจาก Vector Search</small>
-                                    </div>
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>เกณฑ์คะแนนขั้นต่ำ (Relevance Threshold)</label>
-                                            <span class="slider-val-badge" id="relevanceThresholdBadge">0.15 คะแนน</span>
-                                        </div>
-                                        <input type="range" id="relevanceThreshold" min="0.0" max="1.0" step="0.01" value="0.15">
-                                        <small class="help-text">* คะแนนความเหมือนขั้นต่ำที่ยอมรับได้ ต่ำกว่านี้จะถูกคัดออกทันที</small>
-                                    </div>
-                                </div>
-
-                                <div class="form-row" style="margin-top: 15px;">
-                                    <!-- Single Hybrid Weight Slider -->
-                                    <div class="form-group" style="grid-column: span 2;">
-                                        <div class="form-group-header">
-                                            <label>ความสมดุลการค้นหาแบบผสม (Hybrid Search Semantic vs Keyword Balance)</label>
-                                            <span class="slider-val-badge" id="hybridWeightBadge">Semantic 70% / Keyword 30%</span>
-                                        </div>
-                                        <div class="hybrid-slider-container">
-                                            <input type="range" id="hybridDenseWeight" min="0.0" max="1.0" step="0.05" value="0.7">
-                                            <input type="hidden" id="hybridBm25Weight" value="0.30">
-                                            <div class="hybrid-track-visualization">
-                                                <div class="hybrid-part hybrid-semantic" id="visualSemantic" style="width: 70%;"></div>
-                                                <div class="hybrid-part hybrid-keyword" id="visualKeyword" style="width: 30%;"></div>
-                                            </div>
-                                            <div class="hybrid-labels">
-                                                <span>🧠 บริบทเชิงความหมาย (Semantic / FAISS)</span>
-                                                <span>🔎 คำสำคัญที่พิมพ์เป๊ะๆ (Keyword / BM25)</span>
-                                            </div>
-                                        </div>
-                                        <small class="help-text">* ปรับสัดส่วนการให้น้ำหนักเพื่อค้นหาความหมายแฝงหรือค้นหาข้อความที่ตรงตัวอักษร</small>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- ── STEP 3: Generation & Rerank ── -->
-                            <div id="step-generation" class="rag-step-panel">
-                                <div class="form-row">
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>จำนวนข้อมูลที่ส่งให้ AI ตอบ (Top-K Display)</label>
-                                            <span class="slider-val-badge" id="topKDisplayBadge">5 ชิ้นข้อมูล</span>
-                                        </div>
-                                        <input type="range" id="topKDisplay" min="1" max="20" step="1" value="5">
-                                        <small class="help-text">* จำนวนชิ้นข้อมูลสุดท้ายที่ส่งให้ LLM ใช้อ้างอิงเขียนคำตอบ</small>
-                                    </div>
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>Adaptive Rerank Gap Threshold</label>
-                                            <span class="slider-val-badge" id="rerankScoreGapBadge">0.15 Gap</span>
-                                        </div>
-                                        <input type="range" id="rerankScoreGap" min="0.0" max="1.0" step="0.01" value="0.15">
-                                        <small class="help-text">* ช่องว่างคะแนนเพื่อประหยัดรอบ Reranker (~300ms) หากมั่นใจแล้ว</small>
-                                    </div>
-                                </div>
-
-                                <h3 class="agentic-limits-title">
-                                    <i class="fas fa-robot"></i> Agentic Search Limits (ข้อจำกัดในโหมด Agentic)
-                                </h3>
-                                <div class="form-row">
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>รอบการทำงานสูงสุด (Agentic Max Iterations)</label>
-                                            <span class="slider-val-badge" id="agenticMaxIterationsBadge">3 รอบ</span>
-                                        </div>
-                                        <input type="range" id="agenticMaxIterations" min="1" max="10" step="1" value="3">
-                                        <small class="help-text">* ป้องกัน AI ค้นหาซ้ำวนลูปต่อเนื่องไม่สิ้นสุด</small>
-                                    </div>
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>เกณฑ์ความเพียงพอข้อมูล (Sufficiency Threshold)</label>
-                                            <span class="slider-val-badge" id="agenticSufficiencyThresholdBadge">0.70 Threshold</span>
-                                        </div>
-                                        <input type="range" id="agenticSufficiencyThreshold" min="0.1" max="1.0" step="0.05" value="0.7">
-                                        <small class="help-text">* ค่าความน่าจะเป็นที่ AI ยอมหยุดค้นหาต่อเมื่อได้เนื้อหาครบกะเกณฑ์</small>
-                                    </div>
-                                </div>
-                                <div class="form-row" style="margin-top: 15px;">
-                                    <div class="form-group">
-                                        <div class="form-group-header">
-                                            <label>จำนวนข้อมูลรวมสูงสุด (Agentic Max Chunks)</label>
-                                            <span class="slider-val-badge" id="agenticMaxChunksBadge">20 ชิ้นข้อมูล</span>
-                                        </div>
-                                        <input type="range" id="agenticMaxChunks" min="5" max="100" step="5" value="20">
-                                        <small class="help-text">* ลิมิตเพดานจำนวนชิ้นข้อความทั้งหมดที่ดึงมารวมทุกรอบค้นหา</small>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ── TAB: Persona Settings ── -->
-                <div id="tab-persona" class="settings-tab-panel">
-                    <div class="settings-section">
-                        <div class="section-header">
-                            <h2>🎭 Persona Settings (บทบาทของ AI)</h2>
-                        </div>
-                        <div class="section-content">
-                            <div class="form-row">
-                                <div class="form-group" style="display: flex; gap: 10px; align-items: flex-end; flex-direction: row;">
-                                    <div style="flex: 1;">
-                                        <label>เลือก Persona</label>
-                                        <select id="personaId" class="form-select"></select>
-                                    </div>
-                                    <button id="showAddPersonaBtn" class="primary-btn" style="padding: 12px; white-space: nowrap; height: 46px; background: rgba(255,255,255,0.06); border: 1px solid var(--border);">
-                                        <i class="fas fa-plus"></i> เพิ่มบทบาท
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- Persona Details Display -->
-                            <div id="personaDetails">
-                                <h4 id="pdLabel" style="margin: 0 0 5px 0; color: var(--accent);"></h4>
-                                <p id="pdDesc" style="margin: 0 0 10px 0; font-size: 13px; color: var(--text-muted);"></p>
-                                
-                                <div class="persona-meta-summary">
-                                    <span><i class="fas fa-comment-dots" style="color: var(--blue-light);"></i> Tone: <span id="pdTone" style="color: var(--text-main); font-weight: 500;"></span></span>
-                                    <span><i class="fas fa-globe" style="color: var(--blue-light);"></i> Language: <span id="pdLang" style="color: var(--text-main); font-weight: 500;"></span></span>
-                                    <span><i class="fas fa-thermometer-half" style="color: var(--blue-light);"></i> Temp: <span id="pdTemp" style="color: var(--text-main); font-weight: 500;"></span></span>
-                                </div>
-
-                                <div style="font-size: 13px; color: var(--text-main);">
-                                    <strong>System Prompt:</strong>
-                                    <pre id="pdPrompt"></pre>
-                                </div>
-                            </div>
-
-                            <!-- Add Persona Form -->
-                            <div id="addPersonaForm">
-                                <h3 style="margin-top: 0; margin-bottom: 16px; font-size: 15px; color: var(--blue-light);">สร้างบทบาทใหม่</h3>
-                                <div class="form-group" style="margin-bottom: 12px;">
-                                    <label>ชื่อบทบาท (Label)</label>
-                                    <input type="text" id="newPersonaLabel" class="form-select" placeholder="เช่น ผู้ช่วยนักการตลาด">
-                                </div>
-                                <div class="form-row" style="margin-bottom: 12px;">
-                                    <div class="form-group">
-                                        <label>Tone (น้ำเสียง) - เลือกได้หลายอัน</label>
-                                        <div class="tone-selector">
-                                            <button type="button" class="tone-btn" data-tone="polite">สุภาพ</button>
-                                            <button type="button" class="tone-btn" data-tone="formal">เป็นทางการ</button>
-                                            <button type="button" class="tone-btn" data-tone="friendly">เป็นกันเอง</button>
-                                            <button type="button" class="tone-btn" data-tone="concise">กระชับ</button>
-                                            <button type="button" class="tone-btn" data-tone="detailed">ละเอียด</button>
-                                            <button type="button" class="tone-btn" data-tone="humorous">สนุกสนาน</button>
-                                            <button type="button" class="tone-btn" data-tone="serious">จริงจัง</button>
-                                            <button type="button" class="tone-btn" data-tone="empathetic">ให้กำลังใจ</button>
-                                            <button type="button" class="tone-btn" data-tone="creative">สร้างสรรค์</button>
-                                            <button type="button" class="tone-btn active" data-tone="neutral">ทั่วไป</button>
-                                        </div>
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Language (ภาษา)</label>
-                                        <div class="lang-selector">
-                                            <button type="button" class="lang-btn active" data-lang="th">ไทย</button>
-                                            <button type="button" class="lang-btn" data-lang="en">English</button>
-                                            <button type="button" class="lang-btn" data-lang="zh">中文</button>
-                                            <button type="button" class="lang-btn" data-lang="ja">日本語</button>
-                                        </div>
-                                        <input type="hidden" id="newPersonaLang" value="th">
-                                        <small style="color: var(--orange); font-size: 11px; display: block; margin-top: 4px;">⚠️ ภาษาควรเป็นภาษาเดียวกันทั้งหมดเพื่อประสิทธิภาพสูงสุด</small>
-                                    </div>
-                                </div>
-                                <div class="form-group" style="margin-bottom: 12px;">
-                                    <label>Temperature (ความสร้างสรรค์: 0.0 - 1.0)</label>
-                                    <input type="number" id="newPersonaTemp" class="form-select" min="0" max="1" step="0.1" value="0.5">
-                                </div>
-                                <div class="form-group" style="margin-bottom: 16px;">
-                                    <label>System Prompt (คำสั่งควบคุมบทบาท)</label>
-                                    <textarea id="newPersonaPrompt" class="form-select" rows="4" placeholder="พิมพ์คำสั่งให้ AI สวมบทบาท..." style="resize: vertical;"></textarea>
-                                </div>
-                                <div style="display: flex; gap: 10px; justify-content: flex-end;">
-                                    <button id="cancelAddPersonaBtn" class="back-btn" style="padding: 8px 16px;">ยกเลิก</button>
-                                    <button id="saveNewPersonaBtn" class="primary-btn" style="padding: 8px 16px;">บันทึกบทบาท</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Save Buttons (Sticky Bar) -->
-                <div class="save-bar">
-                    <button id="saveBtn" class="primary-btn">
-                        <i class="fas fa-save" style="margin-right: 10px;"></i> บันทึกการตั้งค่า
-                    </button>
                 </div>
             </div>
-        </div>
+        </section>
+
+        <!-- ── TAB: RAG & Search Tuning ── -->
+        <section id="tab-rag" class="settings-tab-panel" role="tabpanel" aria-labelledby="tabbtn-rag" hidden>
+            <div class="group">
+                <h2 class="group-title">โมเดล RAG — ตั้งแยกกัน เปลี่ยนได้อิสระ</h2>
+
+                <div class="card" id="card-embedding">
+                    <div class="row-block">
+                        <h3 class="card-title"><svg class="ic"><use href="/static/icons.svg#i-layers"></use></svg> Embedding (ค้นหาตามความหมาย)</h3>
+                        <div class="callout warn">
+                            <svg class="ic"><use href="/static/icons.svg#i-alert-triangle"></use></svg>
+                            <div>เปลี่ยน Embedding model ต้อง <strong>สร้างดัชนี (index) ใหม่</strong> ทั้งหมด — ดัชนีเดิมใช้กับโมเดลใหม่ไม่ได้</div>
+                        </div>
+                    </div>
+                    <div class="row-block">
+                        <label class="field-label" for="embeddingModel">ชื่อโมเดล (HuggingFace id หรือ path ในเครื่อง)</label>
+                        <input type="text" id="embeddingModel" class="input" list="embeddingModelList" placeholder="เช่น Qwen/Qwen3-Embedding-0.6B" autocomplete="off">
+                        <datalist id="embeddingModelList"></datalist>
+                        <div class="help rag-current" id="embeddingModelInfo" aria-live="polite"></div>
+                        <div class="chips" id="embeddingLocalChips" role="group" aria-label="โมเดลที่ติดตั้งในเครื่อง"></div>
+                        <div class="callout warn" id="embeddingIndexWarn" hidden>
+                            <svg class="ic"><use href="/static/icons.svg#i-alert-triangle"></use></svg>
+                            <div id="embeddingIndexWarnText"></div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="row-text">
+                            <label class="row-title" for="ragDeviceEmb">อุปกรณ์ประมวลผล</label>
+                            <div class="row-desc">ใช้ร่วมกับ Reranker · มีผลเมื่อโหลดดัชนีครั้งถัดไป</div>
+                        </div>
+                        <div class="row-control">
+                            <select id="ragDeviceEmb" class="select rag-device">
+                                <option value="auto">auto — เลือก GPU ถ้า VRAM พอ</option>
+                                <option value="cuda">cuda — บังคับ GPU</option>
+                                <option value="cpu">cpu — บังคับ CPU</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row row-foot"><button class="btn btn-primary btn-sm card-save-btn" data-card="embedding" type="button">บันทึกเฉพาะส่วนนี้</button></div>
+                </div>
+
+                <div class="card" id="card-reranker">
+                    <div class="row-block">
+                        <h3 class="card-title"><svg class="ic"><use href="/static/icons.svg#i-list"></use></svg> Reranker (จัดอันดับผลลัพธ์ใหม่)</h3>
+                        <div class="callout">
+                            <svg class="ic"><use href="/static/icons.svg#i-info"></use></svg>
+                            <div>เปลี่ยน Reranker ได้ทันที ไม่ต้องสร้างดัชนีใหม่ — มีผลเมื่อโหลดดัชนีครั้งถัดไป</div>
+                        </div>
+                    </div>
+                    <div class="row-block">
+                        <label class="field-label" for="rerankerModel">ชื่อโมเดล (HuggingFace id หรือ path ในเครื่อง)</label>
+                        <input type="text" id="rerankerModel" class="input" list="rerankerModelList" placeholder="เช่น Qwen/Qwen3-Reranker-0.6B" autocomplete="off">
+                        <datalist id="rerankerModelList"></datalist>
+                        <div class="help rag-current" id="rerankerModelInfo" aria-live="polite"></div>
+                        <div class="chips" id="rerankerLocalChips" role="group" aria-label="โมเดลที่ติดตั้งในเครื่อง"></div>
+                    </div>
+                    <div class="row">
+                        <div class="row-text">
+                            <label class="row-title" for="ragDeviceRer">อุปกรณ์ประมวลผล</label>
+                            <div class="row-desc">ค่าเดียวกับในการ์ด Embedding</div>
+                        </div>
+                        <div class="row-control">
+                            <select id="ragDeviceRer" class="select rag-device">
+                                <option value="auto">auto — เลือก GPU ถ้า VRAM พอ</option>
+                                <option value="cuda">cuda — บังคับ GPU</option>
+                                <option value="cpu">cpu — บังคับ CPU</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row row-foot"><button class="btn btn-primary btn-sm card-save-btn" data-card="reranker" type="button">บันทึกเฉพาะส่วนนี้</button></div>
+                </div>
+
+                <div class="card" id="card-bm25">
+                    <div class="row-block">
+                        <h3 class="card-title"><svg class="ic"><use href="/static/icons.svg#i-type"></use></svg> BM25 (ค้นหาตามคำสำคัญ)</h3>
+                        <div class="callout">
+                            <svg class="ic"><use href="/static/icons.svg#i-info"></use></svg>
+                            <div>เปลี่ยนค่า BM25 หรือตัวตัดคำ ระบบจะสร้างดัชนีคำสำคัญใหม่ให้อัตโนมัติ ไม่ต้อง embed ใหม่</div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <label class="row-title" for="keywordRetriever">ตัวค้นหาคำสำคัญ</label>
+                        <div class="row-control"><select id="keywordRetriever" class="select"><option value="bm25">bm25</option></select></div>
+                    </div>
+                    <div class="row">
+                        <label class="row-title" for="bm25Variant">รูปแบบ BM25</label>
+                        <div class="row-control">
+                            <select id="bm25Variant" class="select">
+                                <option value="okapi">okapi</option>
+                                <option value="plus">plus</option>
+                                <option value="l">l</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <label class="row-title" for="keywordTokenizer">ตัวตัดคำ</label>
+                        <div class="row-control">
+                            <select id="keywordTokenizer" class="select">
+                                <option value="thai-newmm">thai-newmm — ตัดคำไทย (แนะนำ)</option>
+                                <option value="char-ngram">char-ngram — ตัดเป็นกลุ่มตัวอักษร</option>
+                                <option value="simple">simple — แบ่งด้วยช่องว่าง</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <label class="row-title" for="bm25K1">k1</label>
+                        <div class="row-control"><input type="number" id="bm25K1" class="input input-num" min="0" max="5" step="0.1" value="1.5"></div>
+                    </div>
+                    <div class="row">
+                        <label class="row-title" for="bm25B">b</label>
+                        <div class="row-control"><input type="number" id="bm25B" class="input input-num" min="0" max="1" step="0.05" value="0.75"></div>
+                    </div>
+                    <div class="row row-foot"><button class="btn btn-primary btn-sm card-save-btn" data-card="bm25" type="button">บันทึกเฉพาะส่วนนี้</button></div>
+                </div>
+            </div>
+
+            <div class="group" id="ragContent">
+                <h2 class="group-title">การจูนการค้นหา (ขนาดชิ้นข้อมูล, Top-K, เกณฑ์คะแนน)</h2>
+
+                <div class="presets-section">
+                    <div class="presets-label">โปรไฟล์การค้นหาแนะนำ</div>
+                    <div class="presets-grid">
+                        <button type="button" class="preset-card" data-preset="1"><span class="preset-level">ระดับ 1</span><span class="preset-title">เร็วและประหยัด</span></button>
+                        <button type="button" class="preset-card" data-preset="2"><span class="preset-level">ระดับ 2</span><span class="preset-title">มาตรฐาน (สมดุล)</span></button>
+                        <button type="button" class="preset-card" data-preset="3"><span class="preset-level">ระดับ 3</span><span class="preset-title">เจาะลึก/เน้นบริบท</span></button>
+                        <button type="button" class="preset-card" data-preset="4"><span class="preset-level">ระดับ 4</span><span class="preset-title">ความแม่นยำสูง</span></button>
+                        <button type="button" class="preset-card" data-preset="5"><span class="preset-level">ระดับ 5</span><span class="preset-title">วิเคราะห์ขั้นสูง</span></button>
+                        <button type="button" class="preset-card preset-custom" id="presetCardCustom"><span class="preset-level">อิสระ</span><span class="preset-title">กำหนดเอง</span></button>
+                    </div>
+                    <div class="preset-desc-panel" id="presetDescPanel" aria-live="polite">
+                        <strong>โปรไฟล์การค้นหาสำเร็จรูป</strong>
+                        <span>คลิกเลือกระดับโปรไฟล์ที่เหมาะสมกับลักษณะการทำงานที่ท่านต้องการ</span>
+                    </div>
+                </div>
+
+                <div class="seg seg-full rag-steps-nav" role="group" aria-label="ขั้นตอนการค้นหา">
+                    <button type="button" class="seg-btn rag-step-btn active" data-step="prep" aria-pressed="true"><b>เตรียมข้อมูล</b><small>Data preparation</small></button>
+                    <button type="button" class="seg-btn rag-step-btn" data-step="retrieval" aria-pressed="false"><b>ค้นหาข้อมูล</b><small>Retrieval</small></button>
+                    <button type="button" class="seg-btn rag-step-btn" data-step="generation" aria-pressed="false"><b>ประมวลผลคำตอบ</b><small>Generation &amp; rerank</small></button>
+                </div>
+
+                <!-- STEP 1 -->
+                <div id="step-prep" class="rag-step-panel active card">
+                    <div class="row-block">
+                        <div class="slider-head"><label class="row-title" for="chunkSize">ขนาดชิ้นส่วนข้อมูล (Chunk size)</label><span class="value-badge" id="chunkSizeBadge">500 ตัวอักษร</span></div>
+                        <input type="range" id="chunkSize" min="100" max="2000" step="50" value="500">
+                        <small class="help">ความกว้างของกล่องข้อความที่จะแบ่ง มีผลเมื่อนำเข้าข้อมูลใหม่</small>
+                    </div>
+                    <div class="row-block">
+                        <div class="slider-head"><label class="row-title" for="chunkOverlap">ความคาบเกี่ยวของข้อมูล (Chunk overlap)</label><span class="value-badge" id="chunkOverlapBadge">100 ตัวอักษร</span></div>
+                        <input type="range" id="chunkOverlap" min="0" max="500" step="10" value="100">
+                        <small class="help">ส่วนเหลื่อมล้ำที่ช่วยรักษาประเด็นสำคัญไม่ให้ขาดระหว่างรอยต่อ</small>
+                    </div>
+                    <div class="row-block">
+                        <div class="chunk-preview-bar" aria-hidden="true">
+                            <div class="chunk-part chunk-a" id="visualChunkA" >ชิ้น A</div>
+                            <div class="chunk-part chunk-overlap" id="visualOverlap" >ทับซ้อน</div>
+                            <div class="chunk-part chunk-b" id="visualChunkB" >ชิ้น B</div>
+                        </div>
+                        <div class="chunk-labels">
+                            <span>ชิ้นข้อความ A</span>
+                            <span id="visualOverlapLabel">ส่วนทับซ้อน: 100 ตัวอักษร</span>
+                            <span>ชิ้นข้อความ B</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- STEP 2 -->
+                <div id="step-retrieval" class="rag-step-panel card">
+                    <div class="row-block">
+                        <div class="slider-head"><label class="row-title" for="topKRetrieval">จำนวนข้อมูลที่ดึงมาวิเคราะห์ (Top-K retrieval)</label><span class="value-badge" id="topKRetrievalBadge">10 ชิ้นข้อมูล</span></div>
+                        <input type="range" id="topKRetrieval" min="1" max="50" step="1" value="10">
+                        <small class="help">จำนวนแคนดิเดตแรกสุดที่จะถูกคัดกรองจาก Vector Search</small>
+                    </div>
+                    <div class="row-block">
+                        <div class="slider-head"><label class="row-title" for="relevanceThreshold">เกณฑ์คะแนนขั้นต่ำ (Relevance threshold)</label><span class="value-badge" id="relevanceThresholdBadge">0.15 คะแนน</span></div>
+                        <input type="range" id="relevanceThreshold" min="0.0" max="1.0" step="0.01" value="0.15">
+                        <small class="help">คะแนนความเหมือนขั้นต่ำที่ยอมรับได้ ต่ำกว่านี้จะถูกคัดออกทันที</small>
+                    </div>
+                    <div class="row-block">
+                        <div class="slider-head"><label class="row-title" for="hybridDenseWeight">ความสมดุลการค้นหาแบบผสม (Hybrid search)</label><span class="value-badge" id="hybridWeightBadge">Semantic 70% / Keyword 30%</span></div>
+                        <input type="range" id="hybridDenseWeight" min="0.0" max="1.0" step="0.05" value="0.7">
+                        <input type="hidden" id="hybridBm25Weight" value="0.30">
+                        <div class="hybrid-track" aria-hidden="true">
+                            <div class="hybrid-part hybrid-semantic" id="visualSemantic"></div>
+                            <div class="hybrid-part hybrid-keyword" id="visualKeyword"></div>
+                        </div>
+                        <div class="chunk-labels"><span>ความหมาย (Semantic)</span><span>คำสำคัญ (Keyword)</span></div>
+                        <small class="help">ปรับสัดส่วนการให้น้ำหนักเพื่อค้นหาความหมายแฝงหรือค้นหาข้อความที่ตรงตัวอักษร</small>
+                    </div>
+                </div>
+
+                <!-- STEP 3 -->
+                <div id="step-generation" class="rag-step-panel card">
+                    <div class="row-block">
+                        <div class="slider-head"><label class="row-title" for="topKDisplay">จำนวนข้อมูลที่ส่งให้ AI ตอบ (Top-K display)</label><span class="value-badge" id="topKDisplayBadge">5 ชิ้นข้อมูล</span></div>
+                        <input type="range" id="topKDisplay" min="1" max="20" step="1" value="5">
+                        <small class="help">จำนวนชิ้นข้อมูลสุดท้ายที่ส่งให้ LLM ใช้อ้างอิงเขียนคำตอบ</small>
+                    </div>
+                    <div class="row-block">
+                        <div class="slider-head"><label class="row-title" for="rerankScoreGap">เกณฑ์ช่องว่างคะแนน Rerank (Adaptive rerank gap)</label><span class="value-badge" id="rerankScoreGapBadge">0.15 Gap</span></div>
+                        <input type="range" id="rerankScoreGap" min="0.0" max="1.0" step="0.01" value="0.15">
+                        <small class="help">ช่องว่างคะแนนเพื่อประหยัดรอบ Reranker (~300ms) หากมั่นใจแล้ว</small>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── TAB: Agent & Persona ── -->
+        <section id="tab-persona" class="settings-tab-panel" role="tabpanel" aria-labelledby="tabbtn-persona" hidden>
+            <div class="group">
+                <h2 class="group-title">Agent — ขอบเขตการทำงานของ agent</h2>
+                <div class="card" id="card-agent">
+                    <div class="row-block">
+                        <div class="callout">
+                            <svg class="ic"><use href="/static/icons.svg#i-info"></use></svg>
+                            <div>Agent วนเรียกเครื่องมือ (ค้นหนังสือ, ค้นเว็บ, อ่านหน้าเว็บ) จนตอบได้เอง ตามค่าเริ่มต้นไม่จำกัดรอบ — กดปุ่มหยุดในหน้าแชทได้ทุกเมื่อ</div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="row-text">
+                            <label class="row-title" for="agentMaxSteps">จำนวนรอบสูงสุด</label>
+                            <div class="row-desc">0 = ไม่จำกัด (แนะนำ) — ตั้งค่าเพื่อกันโมเดลวนนานเกินไป</div>
+                        </div>
+                        <div class="row-control"><input type="number" id="agentMaxSteps" class="input input-num" min="0" max="200" step="1" value="0"></div>
+                    </div>
+                    <div class="row">
+                        <div class="row-text">
+                            <label class="row-title" for="agentToolTimeout">เวลาสูงสุดต่อการเรียกเครื่องมือ (วินาที)</label>
+                            <div class="row-desc">เครื่องมือที่ช้ากว่านี้จะถูกรายงานว่า “ยังรันอยู่” โดยไม่ฆ่าทั้งรอบ</div>
+                        </div>
+                        <div class="row-control"><input type="number" id="agentToolTimeout" class="input input-num" min="5" max="600" step="5" value="60"></div>
+                    </div>
+                    <div class="row row-foot"><button class="btn btn-primary btn-sm card-save-btn" data-card="agent" type="button">บันทึกเฉพาะส่วนนี้</button></div>
+                </div>
+            </div>
+
+            <div class="group">
+                <h2 class="group-title">บทบาทของ AI</h2>
+                <div class="card">
+                    <div class="row">
+                        <div class="row-text"><label class="row-title" for="personaId">เลือกบทบาท</label></div>
+                        <div class="row-control">
+                            <select id="personaId" class="select"></select>
+                            <button id="showAddPersonaBtn" class="btn btn-ghost btn-sm" type="button"><svg class="ic"><use href="/static/icons.svg#i-plus"></use></svg> เพิ่มบทบาท</button>
+                        </div>
+                    </div>
+
+                    <div id="personaDetails" class="row-block">
+                        <h3 id="pdLabel" class="persona-name"></h3>
+                        <p id="pdDesc" class="help"></p>
+                        <div class="persona-meta-summary">
+                            <span class="pill">น้ำเสียง: <b id="pdTone"></b></span>
+                            <span class="pill">ภาษา: <b id="pdLang"></b></span>
+                            <span class="pill">ความสร้างสรรค์: <b id="pdTemp"></b></span>
+                        </div>
+                        <div class="field">
+                            <span class="field-label">คำสั่งควบคุมบทบาท</span>
+                            <pre id="pdPrompt"></pre>
+                        </div>
+                    </div>
+
+                    <div id="addPersonaForm" class="row-block" hidden>
+                        <h3 class="persona-name">สร้างบทบาทใหม่</h3>
+                        <div class="field">
+                            <label class="field-label" for="newPersonaLabel">ชื่อบทบาท</label>
+                            <input type="text" id="newPersonaLabel" class="input" placeholder="เช่น ผู้ช่วยนักการตลาด">
+                        </div>
+                        <div class="field">
+                            <span class="field-label" id="toneLabel">น้ำเสียง (เลือกได้หลายอัน)</span>
+                            <div class="chips tone-selector" role="group" aria-labelledby="toneLabel">
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="polite" aria-pressed="false">สุภาพ</button>
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="formal" aria-pressed="false">เป็นทางการ</button>
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="friendly" aria-pressed="false">เป็นกันเอง</button>
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="concise" aria-pressed="false">กระชับ</button>
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="detailed" aria-pressed="false">ละเอียด</button>
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="humorous" aria-pressed="false">สนุกสนาน</button>
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="serious" aria-pressed="false">จริงจัง</button>
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="empathetic" aria-pressed="false">ให้กำลังใจ</button>
+                                <button type="button" class="chip chip-toggle tone-btn" data-tone="creative" aria-pressed="false">สร้างสรรค์</button>
+                                <button type="button" class="chip chip-toggle tone-btn active" data-tone="neutral" aria-pressed="true">ทั่วไป</button>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <span class="field-label" id="langLabel">ภาษา</span>
+                            <div class="seg lang-selector" role="group" aria-labelledby="langLabel">
+                                <button type="button" class="seg-btn lang-btn active" data-lang="th" aria-pressed="true">ไทย</button>
+                                <button type="button" class="seg-btn lang-btn" data-lang="en" aria-pressed="false">English</button>
+                                <button type="button" class="seg-btn lang-btn" data-lang="zh" aria-pressed="false">中文</button>
+                                <button type="button" class="seg-btn lang-btn" data-lang="ja" aria-pressed="false">日本語</button>
+                            </div>
+                            <input type="hidden" id="newPersonaLang" value="th">
+                            <small class="help">ภาษาควรเป็นภาษาเดียวกันทั้งหมดเพื่อประสิทธิภาพสูงสุด</small>
+                        </div>
+                        <div class="field">
+                            <label class="field-label" for="newPersonaTemp">ความสร้างสรรค์ (Temperature 0.0–1.0)</label>
+                            <input type="number" id="newPersonaTemp" class="input input-num" min="0" max="1" step="0.1" value="0.5">
+                        </div>
+                        <div class="field">
+                            <label class="field-label" for="newPersonaPrompt">คำสั่งควบคุมบทบาท (System prompt)</label>
+                            <textarea id="newPersonaPrompt" class="textarea" rows="4" placeholder="พิมพ์คำสั่งให้ AI สวมบทบาท..."></textarea>
+                        </div>
+                        <div class="form-actions">
+                            <button id="cancelAddPersonaBtn" class="btn btn-ghost btn-sm" type="button">ยกเลิก</button>
+                            <button id="saveNewPersonaBtn" class="btn btn-primary btn-sm" type="button">บันทึกบทบาท</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div class="save-bar">
+        <button id="saveBtn" class="btn btn-primary" type="button">บันทึกการตั้งค่าทั้งหมด</button>
     </div>
 
-    <script type="module">
-        import { API } from '/static/js/api.js';
-
-        let allModels = {};
-        let allPersonas = {};
-
-        const RAG_PRESETS = {
-            "1": {
-                name: "ระดับ 1: รวดเร็ว & ประหยัด (Fast & Light)",
-                desc: "เหมาะสำหรับการตอบคำถามทั่วไปอย่างรวดเร็ว ประหยัดรอบการทำงานของ AI และประหยัดโทเคนการประมวลผล",
-                values: {
-                    chunkSize: 300,
-                    chunkOverlap: 50,
-                    topKRetrieval: 6,
-                    topKDisplay: 3,
-                    hybridDenseWeight: 0.70,
-                    relevanceThreshold: 0.20,
-                    rerankScoreGap: 0.25,
-                    agenticMaxIterations: 2,
-                    agenticSufficiencyThreshold: 0.80,
-                    agenticMaxChunks: 10
-                }
-            },
-            "2": {
-                name: "ระดับ 2: มาตรฐาน (Balanced - ค่าเริ่มต้น)",
-                desc: "จุดสมดุลที่ดีที่สุดระหว่างความเร็ว ความลึก และความถูกต้องของข้อมูล เหมาะสำหรับระบบการทำงานทั่วไปส่วนใหญ่",
-                values: {
-                    chunkSize: 500,
-                    chunkOverlap: 100,
-                    topKRetrieval: 10,
-                    topKDisplay: 5,
-                    hybridDenseWeight: 0.70,
-                    relevanceThreshold: 0.15,
-                    rerankScoreGap: 0.15,
-                    agenticMaxIterations: 3,
-                    agenticSufficiencyThreshold: 0.70,
-                    agenticMaxChunks: 20
-                }
-            },
-            "3": {
-                name: "ระดับ 3: เจาะลึก & เน้นบริบท (Detailed Context)",
-                desc: "ค้นหาชิ้นข้อมูลที่ยาวและกว้างขึ้น เหมาะสำหรับวิเคราะห์คู่มือหรือเนื้อหาที่มีความต่อเนื่องเชื่อมโยงสูง",
-                values: {
-                    chunkSize: 800,
-                    chunkOverlap: 150,
-                    topKRetrieval: 15,
-                    topKDisplay: 6,
-                    hybridDenseWeight: 0.75,
-                    relevanceThreshold: 0.12,
-                    rerankScoreGap: 0.12,
-                    agenticMaxIterations: 4,
-                    agenticSufficiencyThreshold: 0.65,
-                    agenticMaxChunks: 30
-                }
-            },
-            "4": {
-                name: "ระดับ 4: ความแม่นยำสูง (High Precision)",
-                desc: "เพิ่มความครอบคลุมและคัดกรองอย่างละเอียด เหมาะกับการค้นหารายละเอียดปลีกย่อยในข้อมูลที่อาจมีความขัดแย้งกัน",
-                values: {
-                    chunkSize: 1000,
-                    chunkOverlap: 200,
-                    topKRetrieval: 20,
-                    topKDisplay: 8,
-                    hybridDenseWeight: 0.80,
-                    relevanceThreshold: 0.10,
-                    rerankScoreGap: 0.08,
-                    agenticMaxIterations: 5,
-                    agenticSufficiencyThreshold: 0.60,
-                    agenticMaxChunks: 40
-                }
-            },
-            "5": {
-                name: "ระดับ 5: วิเคราะห์ขั้นสูงสุด (Agentic Ultimate)",
-                desc: "ค้นหาข้อมูลขนาดกว้างและเปิดให้ AI วิเคราะห์ประเมินผลหลายๆ รอบจนกว่าจะมั่นใจที่สุด ช้าลงแต่ครบถ้วนที่สุด",
-                values: {
-                    chunkSize: 1200,
-                    chunkOverlap: 250,
-                    topKRetrieval: 30,
-                    topKDisplay: 10,
-                    hybridDenseWeight: 0.85,
-                    relevanceThreshold: 0.08,
-                    rerankScoreGap: 0.05,
-                    agenticMaxIterations: 6,
-                    agenticSufficiencyThreshold: 0.55,
-                    agenticMaxChunks: 60
-                }
-            }
-        };
-
-        async function loadPersonasUI() {
-            const personas = await API.fetchPersonas();
-            allPersonas = personas.personas || {};
-            const pSelect = document.getElementById('personaId');
-            pSelect.innerHTML = '';
-            for (const [id, p] of Object.entries(allPersonas)) {
-                const opt = document.createElement('option');
-                opt.value = id;
-                opt.textContent = p.meta?.label || id;
-                pSelect.appendChild(opt);
-            }
-            updatePersonaDetails();
-            return personas;
-        }
-
-        function updatePersonaDetails() {
-            const id = document.getElementById('personaId').value;
-            const p = allPersonas[id];
-            if (!p) return;
-            
-            document.getElementById('pdLabel').textContent = p.meta?.label || id;
-            document.getElementById('pdDesc').textContent = p.meta?.description || '-';
-            document.getElementById('pdPrompt').textContent = p.prompt?.system_role || '';
-            document.getElementById('pdTone').textContent = p.prompt?.tone || 'N/A';
-            document.getElementById('pdLang').textContent = p.prompt?.language || 'N/A';
-            document.getElementById('pdTemp').textContent = p.model_config?.temperature || 'N/A';
-        }
-        document.getElementById('personaId').addEventListener('change', updatePersonaDetails);
-
-        async function init() {
-            try {
-                const [models, settings] = await Promise.all([
-                    API.fetchModels(),
-                    API.fetchSettings()
-                ]);
-                allModels = models;
-
-                // Setup Sections
-                setupSection('hyde', settings.hyde_provider, settings.hyde_model);
-                setupSection('webHyde', settings.web_hyde_provider || 'gemini', settings.web_hyde_model);
-                setupSection('agentic', settings.agentic_provider || 'groq', settings.agentic_model);
-                setupSection('gen', settings.gen_provider, settings.gen_model);
-
-
-
-                // Setup Persona Section
-                const personasData = await loadPersonasUI();
-                const pSelect = document.getElementById('personaId');
-                if (settings.persona_id) {
-                    pSelect.value = settings.persona_id;
-                } else if (personasData.default) {
-                    pSelect.value = personasData.default;
-                }
-
-                // Populate RAG Tuning Fields
-                document.getElementById('chunkSize').value = settings.chunk_size || 500;
-                document.getElementById('chunkOverlap').value = settings.chunk_overlap !== undefined ? settings.chunk_overlap : 100;
-                document.getElementById('topKRetrieval').value = settings.top_k_retrieval || 10;
-                document.getElementById('topKDisplay').value = settings.top_k_display || 5;
-                
-                const denseW = settings.hybrid_dense_weight !== undefined ? parseFloat(settings.hybrid_dense_weight) : 0.7;
-                document.getElementById('hybridDenseWeight').value = denseW;
-                document.getElementById('hybridBm25Weight').value = (1.0 - denseW).toFixed(2);
-                
-                document.getElementById('relevanceThreshold').value = settings.relevance_threshold !== undefined ? settings.relevance_threshold : 0.15;
-                document.getElementById('rerankScoreGap').value = settings.rerank_score_gap !== undefined ? settings.rerank_score_gap : 0.15;
-                
-                document.getElementById('agenticMaxIterations').value = settings.agentic_max_iterations || 3;
-                document.getElementById('agenticSufficiencyThreshold').value = settings.agentic_sufficiency_threshold !== undefined ? settings.agentic_sufficiency_threshold : 0.7;
-                document.getElementById('agenticMaxChunks').value = settings.agentic_max_chunks || 20;
-
-                // Check and set matching search preset
-                checkCurrentPresetMatches();
-
-            } catch (err) {
-                console.error("Init failed:", err);
-            }
-        }
-
-        // Hybrid weight auto-calculation logic and reactive updates
-        document.getElementById('hybridDenseWeight').addEventListener('input', () => {
-            updateSliderBadges();
-        });
-
-        // RAG Wizard Step switching logic
-        document.querySelectorAll('.rag-step-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const targetStep = btn.dataset.step;
-
-                // Deactivate all step buttons and panels
-                document.querySelectorAll('.rag-step-btn').forEach(b => b.classList.remove('active'));
-                document.querySelectorAll('.rag-step-panel').forEach(p => p.classList.remove('active'));
-
-                // Activate chosen step button and panel
-                btn.classList.add('active');
-                const activePanel = document.getElementById(`step-${targetStep}`);
-                if (activePanel) {
-                    activePanel.classList.add('active');
-                }
-            });
-        });
-
-        // Dynamic Slider Badges & Chunk Overlap visualizer updates
-        function updateSliderBadges() {
-            const chunkSizeInput = document.getElementById('chunkSize');
-            const chunkOverlapInput = document.getElementById('chunkOverlap');
-            
-            const chunkSizeVal = parseInt(chunkSizeInput.value) || 500;
-            
-            // Dynamic Overlap Limit Capping: Overlap must be smaller than chunk size
-            const maxOverlap = chunkSizeVal - 10;
-            chunkOverlapInput.max = maxOverlap;
-            
-            let chunkOverlapVal = parseInt(chunkOverlapInput.value) || 100;
-            if (chunkOverlapVal > maxOverlap) {
-                chunkOverlapVal = maxOverlap;
-                chunkOverlapInput.value = maxOverlap;
-            }
-
-            // Update Label Badges
-            document.getElementById('chunkSizeBadge').textContent = `${chunkSizeVal} ตัวอักษร`;
-            document.getElementById('chunkOverlapBadge').textContent = `${chunkOverlapVal} ตัวอักษร`;
-            document.getElementById('topKRetrievalBadge').textContent = `${document.getElementById('topKRetrieval').value} ชิ้นข้อมูล`;
-            document.getElementById('relevanceThresholdBadge').textContent = `${parseFloat(document.getElementById('relevanceThreshold').value).toFixed(2)} คะแนน`;
-            document.getElementById('topKDisplayBadge').textContent = `${document.getElementById('topKDisplay').value} ชิ้นข้อมูล`;
-            document.getElementById('rerankScoreGapBadge').textContent = `${parseFloat(document.getElementById('rerankScoreGap').value).toFixed(2)} Gap`;
-            document.getElementById('agenticMaxIterationsBadge').textContent = `${document.getElementById('agenticMaxIterations').value} รอบ`;
-            document.getElementById('agenticSufficiencyThresholdBadge').textContent = `${parseFloat(document.getElementById('agenticSufficiencyThreshold').value).toFixed(2)} Threshold`;
-            document.getElementById('agenticMaxChunksBadge').textContent = `${document.getElementById('agenticMaxChunks').value} ชิ้นข้อมูล`;
-
-            // Hybrid search split visualization
-            const hybridDense = parseFloat(document.getElementById('hybridDenseWeight').value) || 0.7;
-            const hybridBm25 = (1.0 - hybridDense).toFixed(2);
-            document.getElementById('hybridBm25Weight').value = hybridBm25;
-            document.getElementById('hybridWeightBadge').textContent = `Semantic ${(hybridDense*100).toFixed(0)}% / Keyword ${(hybridBm25*100).toFixed(0)}%`;
-            document.getElementById('visualSemantic').style.width = `${(hybridDense*100).toFixed(0)}%`;
-            document.getElementById('visualKeyword').style.width = `${(hybridBm25*100).toFixed(0)}%`;
-
-            // Render overlapping blocks
-            updateChunkOverlapVisualizer(chunkSizeVal, chunkOverlapVal);
-        }
-
-        function updateChunkOverlapVisualizer(size, overlap) {
-            const total = size * 2 - overlap;
-            const pctOverlap = (overlap / total) * 100;
-            const pctUnique = ((size - overlap) / total) * 100;
-
-            document.getElementById('visualChunkA').style.width = `${pctUnique.toFixed(2)}%`;
-            document.getElementById('visualOverlap').style.width = `${pctOverlap.toFixed(2)}%`;
-            document.getElementById('visualChunkB').style.width = `${pctUnique.toFixed(2)}%`;
-
-            document.getElementById('visualOverlapLabel').innerHTML = `<i class="fas fa-arrows-alt-h"></i> ส่วนทับซ้อน (Overlap): <strong>${overlap}</strong> ตัวอักษร`;
-        }
-
-        // Animate Slider Transition Helper (concurrent animations)
-        function animateSliderTo(id, targetVal, duration = 450) {
-            const el = document.getElementById(id);
-            if (!el) return Promise.resolve();
-            const startVal = parseFloat(el.value) || 0;
-            if (startVal === targetVal) return Promise.resolve();
-
-            return new Promise(resolve => {
-                const startTime = performance.now();
-
-                function tick(currentTime) {
-                    const elapsed = currentTime - startTime;
-                    const progress = Math.min(elapsed / duration, 1);
-                    const ease = 1 - Math.pow(1 - progress, 3); // Ease-out cubic
-                    const currentVal = startVal + (targetVal - startVal) * ease;
-                    el.value = currentVal;
-
-                    // Trigger input event to update visual previews reactively
-                    el.dispatchEvent(new Event('input'));
-
-                    if (progress < 1) {
-                        requestAnimationFrame(tick);
-                    } else {
-                        el.value = targetVal;
-                        el.dispatchEvent(new Event('input'));
-                        resolve();
-                    }
-                }
-                requestAnimationFrame(tick);
-            });
-        }
-
-        // RAG Preset handling functions
-        let isAnimatingPresets = false;
-        async function applyPreset(presetId) {
-            const preset = RAG_PRESETS[presetId];
-            if (!preset) return;
-
-            isAnimatingPresets = true;
-
-            // Highlight preset card
-            document.querySelectorAll('.preset-card').forEach(card => {
-                card.classList.remove('active');
-            });
-            const selectedCard = document.querySelector(`.preset-card[data-preset="${presetId}"]`);
-            if (selectedCard) {
-                selectedCard.classList.add('active');
-            }
-
-            // Update description panel
-            const descPanel = document.getElementById('presetDescPanel');
-            if (descPanel) {
-                descPanel.classList.remove('custom-active');
-                descPanel.innerHTML = `
-                    <strong>${preset.name}</strong>
-                    <span>${preset.desc}</span>
-                `;
-            }
-
-            // Animate all sliders concurrently
-            const vals = preset.values;
-            const animations = [
-                animateSliderTo('chunkSize', vals.chunkSize),
-                animateSliderTo('chunkOverlap', vals.chunkOverlap),
-                animateSliderTo('topKRetrieval', vals.topKRetrieval),
-                animateSliderTo('topKDisplay', vals.topKDisplay),
-                animateSliderTo('hybridDenseWeight', vals.hybridDenseWeight),
-                animateSliderTo('relevanceThreshold', vals.relevanceThreshold),
-                animateSliderTo('rerankScoreGap', vals.rerankScoreGap),
-                animateSliderTo('agenticMaxIterations', vals.agenticMaxIterations),
-                animateSliderTo('agenticSufficiencyThreshold', vals.agenticSufficiencyThreshold),
-                animateSliderTo('agenticMaxChunks', vals.agenticMaxChunks)
-            ];
-
-            await Promise.all(animations);
-            isAnimatingPresets = false;
-            checkCurrentPresetMatches();
-        }
-
-        function setCustomMode() {
-            if (isAnimatingPresets) return; // Skip custom switch during animated presets
-
-            // Deactivate all preset cards
-            document.querySelectorAll('.preset-card').forEach(card => {
-                card.classList.remove('active');
-            });
-
-            // Activate Custom card
-            const customCard = document.getElementById('presetCardCustom');
-            if (customCard) {
-                customCard.classList.add('active');
-            }
-
-            // Update description panel
-            const descPanel = document.getElementById('presetDescPanel');
-            if (descPanel) {
-                descPanel.classList.add('custom-active');
-                descPanel.innerHTML = `
-                    <strong>โปรไฟล์: กำหนดเอง (Custom Mode)</strong>
-                    <span>คุณกำลังปรับแต่งพารามิเตอร์การค้นหาด้วยตัวเอง เหมาะสำหรับการทดลองเชิงลึกเฉพาะตัว</span>
-                `;
-            }
-        }
-
-        function checkCurrentPresetMatches() {
-            const currentVals = {
-                chunkSize: parseInt(document.getElementById('chunkSize').value),
-                chunkOverlap: parseInt(document.getElementById('chunkOverlap').value),
-                topKRetrieval: parseInt(document.getElementById('topKRetrieval').value),
-                topKDisplay: parseInt(document.getElementById('topKDisplay').value),
-                hybridDenseWeight: parseFloat(document.getElementById('hybridDenseWeight').value),
-                relevanceThreshold: parseFloat(document.getElementById('relevanceThreshold').value),
-                rerankScoreGap: parseFloat(document.getElementById('rerankScoreGap').value),
-                agenticMaxIterations: parseInt(document.getElementById('agenticMaxIterations').value),
-                agenticSufficiencyThreshold: parseFloat(document.getElementById('agenticSufficiencyThreshold').value),
-                agenticMaxChunks: parseInt(document.getElementById('agenticMaxChunks').value)
-            };
-
-            let matchedPresetId = null;
-            for (const [id, preset] of Object.entries(RAG_PRESETS)) {
-                const vals = preset.values;
-                const match = 
-                    currentVals.chunkSize === vals.chunkSize &&
-                    currentVals.chunkOverlap === vals.chunkOverlap &&
-                    currentVals.topKRetrieval === vals.topKRetrieval &&
-                    currentVals.topKDisplay === vals.topKDisplay &&
-                    Math.abs(currentVals.hybridDenseWeight - vals.hybridDenseWeight) < 0.01 &&
-                    Math.abs(currentVals.relevanceThreshold - vals.relevanceThreshold) < 0.01 &&
-                    Math.abs(currentVals.rerankScoreGap - vals.rerankScoreGap) < 0.01 &&
-                    currentVals.agenticMaxIterations === vals.agenticMaxIterations &&
-                    Math.abs(currentVals.agenticSufficiencyThreshold - vals.agenticSufficiencyThreshold) < 0.01 &&
-                    currentVals.agenticMaxChunks === vals.agenticMaxChunks;
-                
-                if (match) {
-                    matchedPresetId = id;
-                    break;
-                }
-            }
-
-            if (matchedPresetId) {
-                // Highlight matched preset
-                document.querySelectorAll('.preset-card').forEach(card => {
-                    card.classList.remove('active');
-                });
-                const card = document.querySelector(`.preset-card[data-preset="${matchedPresetId}"]`);
-                if (card) card.classList.add('active');
-
-                const descPanel = document.getElementById('presetDescPanel');
-                if (descPanel) {
-                    descPanel.classList.remove('custom-active');
-                    descPanel.innerHTML = `
-                        <strong>${RAG_PRESETS[matchedPresetId].name}</strong>
-                        <span>${RAG_PRESETS[matchedPresetId].desc}</span>
-                    `;
-                }
-            } else {
-                setCustomMode();
-            }
-        }
-
-        // Bind preset click listeners
-        document.querySelectorAll('.preset-card[data-preset]').forEach(card => {
-            card.addEventListener('click', () => {
-                const presetId = card.dataset.preset;
-                applyPreset(presetId);
-            });
-        });
-
-        // Bind input change listeners to activate custom mode automatically
-        const ragInputs = [
-            'chunkSize', 'chunkOverlap', 'topKRetrieval', 'topKDisplay', 
-            'hybridDenseWeight', 'relevanceThreshold', 'rerankScoreGap', 
-            'agenticMaxIterations', 'agenticSufficiencyThreshold', 'agenticMaxChunks'
-        ];
-        ragInputs.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) {
-                el.addEventListener('input', () => {
-                    updateSliderBadges();
-                    setCustomMode();
-                });
-            }
-        });
-
-        // Trigger first rendering update for dynamic visuals on load
-        window.addEventListener('DOMContentLoaded', () => {
-            setTimeout(updateSliderBadges, 300);
-        });
-
-        // Trigger slider rendering updates during loading settings
-        const originalInit = init;
-        init = async function() {
-            await originalInit();
-            updateSliderBadges();
-        };
-
-        function getProviderEmoji(provider) {
-            const emojis = {
-                'gemini': '🤖',
-                'groq': '⚡',
-                'llamacpp': '🦙',
-                'ollama': '🏠',
-                'openrouter': '🌉'
-            };
-            return emojis[provider.toLowerCase()] || '🧠';
-        }
-
-        function formatName(name) {
-            return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-        }
-
-        function setupSection(prefix, currentProvider, currentModel) {
-            const providerSel = document.getElementById(`${prefix}Provider`);
-            if (!providerSel) return;
-
-            // Populate Providers
-            providerSel.innerHTML = '<option value="">เลือกค่ายโมเดล...</option>';
-            Object.keys(allModels).sort().forEach(p => {
-                const opt = document.createElement('option');
-                opt.value = p;
-                opt.textContent = `${getProviderEmoji(p)} ${formatName(p)}`;
-                if (p === currentProvider) opt.selected = true;
-                providerSel.appendChild(opt);
-            });
-
-            // Handle Provider Change
-            providerSel.addEventListener('change', () => {
-                updateModels(prefix, providerSel.value, null);
-            });
-
-            // Initial models load
-            if (currentProvider) {
-                updateModels(prefix, currentProvider, currentModel);
-            }
-        }
-
-        function updateModels(prefix, provider, selectedModel) {
-            const modelSel = document.getElementById(`${prefix}Model`);
-            if (!modelSel) return;
-            
-            modelSel.innerHTML = '<option value="">เลือกโมเดล...</option>';
-            
-            if (provider && allModels[provider]) {
-                allModels[provider].forEach(m => {
-                    const opt = document.createElement('option');
-                    opt.value = m;
-                    opt.textContent = m;
-                    if (m === selectedModel) opt.selected = true;
-                    modelSel.appendChild(opt);
-                });
-            }
-        }
-
-        document.getElementById('saveBtn').addEventListener('click', async () => {
-            // Validation
-            const chunkSize = parseInt(document.getElementById('chunkSize').value);
-            const chunkOverlap = parseInt(document.getElementById('chunkOverlap').value);
-            const topKRetrieval = parseInt(document.getElementById('topKRetrieval').value);
-            const topKDisplay = parseInt(document.getElementById('topKDisplay').value);
-            const hybridDenseWeight = parseFloat(document.getElementById('hybridDenseWeight').value);
-            const hybridBm25Weight = parseFloat(document.getElementById('hybridBm25Weight').value);
-            const relevanceThreshold = parseFloat(document.getElementById('relevanceThreshold').value);
-            const rerankScoreGap = parseFloat(document.getElementById('rerankScoreGap').value);
-            const agenticMaxIterations = parseInt(document.getElementById('agenticMaxIterations').value);
-            const agenticSufficiencyThreshold = parseFloat(document.getElementById('agenticSufficiencyThreshold').value);
-            const agenticMaxChunks = parseInt(document.getElementById('agenticMaxChunks').value);
-
-            if (isNaN(chunkSize) || chunkSize < 100 || chunkSize > 2000) {
-                alert("กรุณากรอกขนาดชิ้นส่วนข้อมูล (Chunk Size) อยู่ระหว่าง 100 - 2000");
-                return;
-            }
-            if (isNaN(chunkOverlap) || chunkOverlap < 0 || chunkOverlap >= chunkSize) {
-                alert("กรุณากรอกความคาบเกี่ยวข้อมูล (Chunk Overlap) ให้ถูกต้อง (ต้องน้อยกว่าขนาดชิ้นส่วนข้อมูล)");
-                return;
-            }
-            if (isNaN(topKRetrieval) || topKRetrieval < 1) {
-                alert("กรุณากรอก Top-K Retrieval ให้มากกว่า 0");
-                return;
-            }
-            if (isNaN(topKDisplay) || topKDisplay < 1 || topKDisplay > topKRetrieval) {
-                alert("กรุณากรอก Top-K Display ให้มีค่าไม่เกิน Top-K Retrieval");
-                return;
-            }
-            if (isNaN(hybridDenseWeight) || hybridDenseWeight < 0 || hybridDenseWeight > 1) {
-                alert("กรุณากรอกสัดส่วนเชิงความหมายให้อยู่ระหว่าง 0.0 - 1.0");
-                return;
-            }
-
-            const settings = {
-                hyde_provider: document.getElementById('hydeProvider').value,
-                hyde_model: document.getElementById('hydeModel').value,
-                enable_web_hyde: true,
-                web_hyde_provider: document.getElementById('webHydeProvider').value,
-                web_hyde_model: document.getElementById('webHydeModel').value,
-                agentic_provider: document.getElementById('agenticProvider').value,
-                agentic_model: document.getElementById('agenticModel').value,
-                gen_provider: document.getElementById('genProvider').value,
-                gen_model: document.getElementById('genModel').value,
-                persona_id: document.getElementById('personaId').value,
-
-                chunk_size: chunkSize,
-                chunk_overlap: chunkOverlap,
-                top_k_retrieval: topKRetrieval,
-                top_k_display: topKDisplay,
-                hybrid_dense_weight: hybridDenseWeight,
-                hybrid_bm25_weight: hybridBm25Weight,
-                relevance_threshold: relevanceThreshold,
-                rerank_score_gap: rerankScoreGap,
-                agentic_max_iterations: agenticMaxIterations,
-                agentic_sufficiency_threshold: agenticSufficiencyThreshold,
-                agentic_max_chunks: agenticMaxChunks
-            };
-
-            try {
-                await API.saveSettings(settings);
-                alert("✨ บันทึกการตั้งค่าเรียบร้อยแล้ว!");
-            } catch (err) {
-                alert("❌ เกิดข้อผิดพลาดในการบันทึก");
-            }
-        });
-
-        // Add Persona Logic
-        const formEl = document.getElementById('addPersonaForm');
-        document.getElementById('showAddPersonaBtn').addEventListener('click', () => {
-            formEl.style.display = 'block';
-        });
-
-        document.getElementById('cancelAddPersonaBtn').addEventListener('click', () => {
-            formEl.style.display = 'none';
-        });
-
-        // Language Selector Logic
-        document.querySelectorAll('.lang-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.lang-btn').forEach(b => {
-                    b.classList.remove('active');
-                    b.style.background = 'rgba(255,255,255,0.05)';
-                    b.style.borderColor = 'var(--border)';
-                    b.style.color = 'var(--text-main)';
-                });
-                btn.classList.add('active');
-                btn.style.background = 'var(--blue-primary)';
-                btn.style.borderColor = 'var(--blue-primary)';
-                btn.style.color = 'white';
-                document.getElementById('newPersonaLang').value = btn.dataset.lang;
-            });
-        });
-
-        // Tone Selector Logic (Multi-select)
-        document.querySelectorAll('.tone-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const isNeutral = btn.dataset.tone === 'neutral';
-                
-                if (isNeutral) {
-                    // If clicking neutral, deselect all others
-                    document.querySelectorAll('.tone-btn').forEach(b => {
-                        if (b.dataset.tone !== 'neutral') {
-                            b.classList.remove('active');
-                            b.style.background = 'rgba(255,255,255,0.05)';
-                            b.style.borderColor = 'var(--border)';
-                            b.style.color = 'var(--text-main)';
-                        }
-                    });
-                    btn.classList.add('active');
-                    btn.style.background = 'var(--blue-primary)';
-                    btn.style.borderColor = 'var(--blue-primary)';
-                    btn.style.color = 'white';
-                } else {
-                    // If clicking other, deselect neutral
-                    const neutralBtn = document.querySelector('.tone-btn[data-tone="neutral"]');
-                    if (neutralBtn) {
-                        neutralBtn.classList.remove('active');
-                        neutralBtn.style.background = 'rgba(255,255,255,0.05)';
-                        neutralBtn.style.borderColor = 'var(--border)';
-                        neutralBtn.style.color = 'var(--text-main)';
-                    }
-                    
-                    // Toggle this button
-                    const isActive = btn.classList.toggle('active');
-                    if (isActive) {
-                        btn.style.background = 'var(--blue-primary)';
-                        btn.style.borderColor = 'var(--blue-primary)';
-                        btn.style.color = 'white';
-                    } else {
-                        btn.style.background = 'rgba(255,255,255,0.05)';
-                        btn.style.borderColor = 'var(--border)';
-                        btn.style.color = 'var(--text-main)';
-                        
-                        // If nothing is active, activate neutral
-                        const activeBtns = document.querySelectorAll('.tone-btn.active');
-                        if (activeBtns.length === 0 && neutralBtn) {
-                            neutralBtn.classList.add('active');
-                            neutralBtn.style.background = 'var(--blue-primary)';
-                            neutralBtn.style.borderColor = 'var(--blue-primary)';
-                            neutralBtn.style.color = 'white';
-                        }
-                    }
-                }
-            });
-        });
-
-        document.getElementById('saveNewPersonaBtn').addEventListener('click', async () => {
-            const label = document.getElementById('newPersonaLabel').value.trim();
-            const prompt = document.getElementById('newPersonaPrompt').value.trim();
-            
-            // Collect multi-select tones
-            const tones = [];
-            document.querySelectorAll('.tone-btn.active').forEach(b => tones.push(b.dataset.tone));
-            const tone = tones.join(',') || 'neutral';
-            
-            const language = document.getElementById('newPersonaLang').value;
-            const temperature = parseFloat(document.getElementById('newPersonaTemp').value) || 0.5;
-
-            if (!label || !prompt) {
-                alert("กรุณากรอกชื่อบทบาทและ System Prompt");
-                return;
-            }
-
-            try {
-                const res = await API.createPersona({
-                    label: label,
-                    description: label, // Use label as description to avoid asking user
-                    system_role: prompt,
-                    tone: tone,
-                    language: language,
-                    temperature: temperature
-                });
-                
-                if (res.status === 'created') {
-                    // Reload personas
-                    await loadPersonasUI();
-                    // Select new
-                    document.getElementById('personaId').value = res.id;
-                    updatePersonaDetails();
-                    // Reset and hide form
-                    document.getElementById('newPersonaLabel').value = '';
-                    document.getElementById('newPersonaPrompt').value = '';
-                    document.getElementById('newPersonaLang').value = 'th';
-                    document.getElementById('newPersonaTemp').value = '0.5';
-                    
-                    // Reset UI buttons for tone
-                    document.querySelectorAll('.tone-btn').forEach(b => {
-                        b.classList.remove('active');
-                        b.style.background = 'rgba(255,255,255,0.05)';
-                        b.style.borderColor = 'var(--border)';
-                        b.style.color = 'var(--text-main)';
-                    });
-                    const defToneBtn = document.querySelector('.tone-btn[data-tone="neutral"]');
-                    if (defToneBtn) {
-                        defToneBtn.classList.add('active');
-                        defToneBtn.style.background = 'var(--blue-primary)';
-                        defToneBtn.style.borderColor = 'var(--blue-primary)';
-                        defToneBtn.style.color = 'white';
-                    }
-                    
-                    // Reset UI buttons for language
-                    document.querySelectorAll('.lang-btn').forEach(b => {
-                        b.classList.remove('active');
-                        b.style.background = 'rgba(255,255,255,0.05)';
-                        b.style.borderColor = 'var(--border)';
-                        b.style.color = 'var(--text-main)';
-                    });
-                    const defBtn = document.querySelector('.lang-btn[data-lang="th"]');
-                    if (defBtn) {
-                        defBtn.classList.add('active');
-                        defBtn.style.background = 'var(--blue-primary)';
-                        defBtn.style.borderColor = 'var(--blue-primary)';
-                        defBtn.style.color = 'white';
-                    }
-
-                    formEl.style.display = 'none';
-                    alert("✅ สร้างบทบาทใหม่เรียบร้อย อย่าลืมกดบันทึกการตั้งค่าด้านล่างด้วยนะครับ");
-                }
-            } catch (e) {
-                alert("❌ เกิดข้อผิดพลาด: " + e.message);
-            }
-        });
-
-        // Tab switching logic
-        const tabBtns = document.querySelectorAll('.settings-tab-btn');
-        const tabPanels = document.querySelectorAll('.settings-tab-panel');
-
-        tabBtns.forEach(btn => {
-            btn.addEventListener('click', () => {
-                const targetTab = btn.dataset.tab;
-
-                // Deactivate all buttons and panels
-                tabBtns.forEach(b => b.classList.remove('active'));
-                tabPanels.forEach(p => p.classList.remove('active'));
-
-                // Activate selected button and panel
-                btn.classList.add('active');
-                const activePanel = document.getElementById(`tab-${targetTab}`);
-                if (activePanel) {
-                    activePanel.classList.add('active');
-                }
-            });
-        });
-
-        init();
-    </script>
+    <script type="module" src="/static/js/shell.js?v=1"></script>
+    <script type="module" src="/static/js/settings.js?v=3"></script>
 </body>
 </html>
