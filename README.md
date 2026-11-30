@@ -88,6 +88,7 @@ python web_server.py           # http://localhost:8081
 | `web_search` | ค้นเว็บ (`ddgs`, หลาย backend, กรองโดเมน, กัน rate limit) — เปิดด้วยปุ่มเว็บ |
 | `web_fetch` | อ่านหน้าเว็บเป็น markdown + `find`, กัน SSRF — เปิดด้วยปุ่มเว็บ |
 | `read_attachment` | อ่านไฟล์ที่แนบในแชต |
+| `read_output` | อ่านต่อผลลัพธ์ tool ที่ยาวเกินจนถูกบันทึกลงไฟล์ (ส่ง `id` จากหมายเหตุท้ายผล + `offset`) |
 
 Loop ไม่จำกัดรอบ (ตั้งเพดานได้ใน Settings → Agent) และมีกลไกกันวนซ้ำ/เว็บล่ม/ผลลัพธ์ล้น — รายละเอียดใน [docs/agent_loop.md](docs/agent_loop.md)
 
@@ -96,11 +97,20 @@ Loop ไม่จำกัดรอบ (ตั้งเพดานได้ใ�
 ## โครงสร้างโปรเจกต์
 
 ```
+web_server.py     entry point ของเว็บ (FastAPI: mount router + static)
+build_index.py    CLI สร้าง/rebuild index จาก data/uploads
+discord_bot.py    บอท Discord (ส่งข้อความเข้า /api/ask ของเว็บ)
+run_all.sh        รันเว็บ + Discord bot (ถ้าตั้ง DISCORD_TOKEN)
+config.py         path ทั้งหมด (BASE_DIR คำนวณจาก __file__) + ค่าตั้ง RAG/retrieval
+rag_creator.py    chunking + embedding + เขียน FAISS/BM25 index
+rag_searcher.py   facade ของชั้น RAG (ใช้โดย tool ค้นหนังสือ)
+core/              ingestor (อัปโหลด/ลบเอกสารลงดัชนี), database (SQLite), library (ที่เก็บ uploads/tmp),
+                  document_loader, key_manager
 core/agent/       agent loop, guards, spill, prompts, tools/, runner
-core/llm/         registry ผู้ให้บริการ + client (openai-chat / openai-responses / anthropic / llama.cpp)
-core/retrieval/   embedder, reranker, BM25, tokenizer, index meta
-services/ api/    chat service, SSE, routes (chat, admin, providers)
-web/              หน้าเว็บ (แชต, settings, admin, providers)
+core/llm/         registry ผู้ให้บริการ + manager + client (openai-chat / openai-responses / anthropic / llama.cpp / ollama)
+core/retrieval/   embedder, reranker, BM25, tokenizer, index meta, pipeline
+services/ api/    chat service, persona service, SSE, routes (chat, admin, providers, rag_models)
+web/              หน้าเว็บ (แชต, settings, admin, providers) + web/static (css, js)
 scripts/          เครื่องมือดูแลข้อมูล (rebuild, migrate, inspect)
 tests/            pytest (ไม่ต้องใช้โมเดลหรือเครือข่ายจริง)
 ```

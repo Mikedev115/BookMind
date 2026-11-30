@@ -1,6 +1,7 @@
 > ⚠️ **หมายเหตุ (v5.0):** เอกสารนี้เขียนสำหรับสถาปัตยกรรมรุ่นก่อน (pipeline แบบ HyDE → ค้น → ตอบครั้งเดียว, Agentic แบบ decompose/evaluate,
 > Sentence Compression, Gemini/Groq แบบ SDK) ซึ่ง **ถูกแทนที่แล้ว** ด้วย agent loop แบบเรียก tool ซ้ำได้ — ดู [agent_loop.md](agent_loop.md) และ [README](../README.md)
 > ส่วนที่ยังใช้ได้: โครงสร้างข้อมูล/การ chunk, Hybrid search (Dense + BM25), Reranking, การจัดการเอกสาร (Admin). ส่วนที่ล้าสมัย: HyDE, Query Decomposer, Evaluator, Sentence Compression, Web search แบบ `duckduckgo_search`.
+> อัปเดตให้ตรงกับโค้ดแล้ว: หัวข้อ "โครงสร้างไฟล์และหน้าที่" และ "Configuration / ค่าตั้ง" ทุกที่ รวมถึงจุดที่อ้างถึงฟังก์ชันของ retrieval (การอ่าน .jsonl, tokenizer, hybrid merge, adaptive rerank) — **ไม่มีไฟล์ `core/config.py` ในโปรเจกต์นี้**. หัวข้อ HyDE, LLM Generation แบบ Gemini/Groq, Sentence Compression, Agentic RAG และ Conversation Memory ยังบรรยายของรุ่นก่อน — อ่านเป็นประวัติ ไม่ใช่คำอธิบายโค้ดที่รันอยู่
 
 # 📘 เอกสารอธิบายระบบ RAG อย่างละเอียด
 # RAG System — Technical Documentation (v4.1)
@@ -99,7 +100,7 @@ data/
    - `content` → เนื้อหาหลัก
 4. ส่งเข้า Chunking pipeline
 
-**ไฟล์ที่เกี่ยวข้อง:** `rag_creator.py` → method `_load_jsonl()`
+**ไฟล์ที่เกี่ยวข้อง:** `core/document_loader.py` → `DocumentLoader._load_json()` (อ่าน .jsonl ทีละบรรทัด) · ตัวขับคือ `RAGCreator.build_and_save()` ใน `rag_creator.py` (เรียกผ่าน `build_index.py`)
 
 ---
 
@@ -437,7 +438,7 @@ Tokens: ["atomic", "habits", "กฎข้อที่", "ทำให้", "ม
 > 📝 **หมายเหตุ:** tokenizer ปัจจุบันใช้ regex ซึ่ง "ดีพอ" สำหรับ BM25
 > ถ้าต้องการความแม่นยำสูงขึ้น สามารถเปลี่ยนเป็น `PyThaiNLP` ในอนาคต
 
-**ไฟล์ที่เกี่ยวข้อง:** `rag_creator.py` → `tokenize_thai()`, `rag_searcher.py` → `_bm25_search()`
+**ไฟล์ที่เกี่ยวข้อง:** `core/retrieval/tokenizer.py` → `tokenize_thai()` / `tokenize_thai_newmm()` (ลงทะเบียนผ่าน `register_tokenizer`) · `core/retrieval/keyword.py` → `BM25Retriever.search()`
 
 ---
 
@@ -508,7 +509,7 @@ normalized = (score - min) / (max - min)
 
 ทำให้ทั้งสองอยู่ในช่วง 0–1 ก่อนรวมด้วย weight
 
-**ไฟล์ที่เกี่ยวข้อง:** `rag_searcher.py` → `_hybrid_merge()`, `_normalize_scores()`
+**ไฟล์ที่เกี่ยวข้อง:** `core/retrieval/base_search.py` → `hybrid_merge()`, `normalize_scores()`
 
 **ค่าตั้ง:** `config.py` → `HYBRID_DENSE_WEIGHT`, `HYBRID_BM25_WEIGHT`
 
@@ -607,7 +608,7 @@ Hybrid Merge Scores
 > - `RERANK_SCORE_GAP = 0.20` → skip บ่อยขึ้น (เร็วกว่า แต่เสี่ยงกว่า)
 > - `RERANK_SCORE_GAP = 0.00` → rerank ทุกครั้ง (ปิด Adaptive)
 
-**ไฟล์ที่เกี่ยวข้อง:** `rag_searcher.py` → `_should_rerank()`, `search()`
+**ไฟล์ที่เกี่ยวข้อง:** `core/retrieval/reranker.py` → `should_rerank()` · `core/retrieval/pipeline.py` → `RetrievalPipeline._search_ids()` (จุดที่เรียกใช้จริง)
 
 **ค่าตั้ง:** `config.py` → `RERANK_SCORE_GAP = 0.15`
 
@@ -685,43 +686,44 @@ User: "Atomic Habits สอนวิธีสร้างนิสัยอย�
 ```
 BookMind/
 │
-├── web_server.py           🚀 Entry Point: FastAPI App initialization
-├── config.py               ⚙️ Global Config: เก็บค่าคงที่, น้ำหนักการค้นหา, และ thresholds
-├── rag_creator.py          🔨 Index Builder: โค้ดสำหรับสร้าง FAISS Index และ BM25 Corpus
-├── rag_searcher.py         🔍 Search Wrapper: ส่วนเชื่อมต่อรุ่นเก่า (Backward Compatibility)
+├── web_server.py           🚀 Entry Point: FastAPI App + mount router/static
+├── config.py               ⚙️ Global Config: paths (BASE_DIR จาก __file__), ชื่อ index, ค่า tuning ของ retrieval
+├── rag_creator.py          🔨 Index Builder: chunking + embedding + เขียน FAISS/BM25 index
+├── rag_searcher.py         🔍 Facade ของชั้น RAG: RAGSearcher (load index, search, neighbors)
+├── build_index.py          ▶️  CLI: สร้าง/rebuild index จาก data/uploads
 │
 ├── api/                    🌐 API Layer (Interface)
-│   ├── routes/             📄 Routers: แยก Chat API และ Admin API (Upload/Ingest)
-│   └── sse_handlers.py     ⚡ SSE Handlers: จัดการการส่งข้อมูลแบบ Real-time streaming
+│   ├── routes/             📄 Routers: chat, admin, providers, rag_models
+│   └── sse_handlers.py     ⚡ SSE Handlers: ส่ง event ของ agent แบบ streaming
 │
 ├── services/               🧠 Service Layer (Orchestration)
-│   └── chat_service.py     ประสานงานระหว่าง API, Retrieval, และ LLM Generator
+│   ├── chat_service.py     รัน agent runner ใน worker thread แล้ว relay event ผ่าน queue
+│   └── persona_service.py  จัดการ persona (core/prompts/personas.json)
 │
 ├── core/                   📦 Core Engine Modules (Business Logic)
+│   ├── agent/              🔁 Agent loop: loop, guards, spill, prompts, runner, tools/
 │   ├── retrieval/          🔍 Retrieval Pipeline: แยกขั้นตอน Search ออกเป็นโมดูลย่อย
-│   │   ├── tokenizer.py    ตัดคำไทย/อังกฤษ (Centralized Tokenizer)
-│   │   ├── reranker.py     จัดอันดับซ้ำด้วย Cross-Encoder
-│   │   ├── compressor.py   ✂️ Sentence Compressor
-│   │   └── pipeline.py     ควบคุมลำดับการค้นหา (Dense + BM25 + Rerank + Compress)
+│   │   ├── tokenizer.py    ตัดคำไทย/อังกฤษ (thai-newmm / char-ngram / simple)
+│   │   ├── base_search.py  Dense search + normalize_scores / hybrid_merge
+│   │   ├── keyword.py      BM25Retriever
+│   │   ├── reranker.py     should_rerank + CrossEncoderReranker
+│   │   ├── index_meta.py   layout ของไฟล์ index + ตรวจความเข้ากันของ embedding
+│   │   └── pipeline.py     ควบคุมลำดับการค้นหา (Dense + BM25 + Rerank)
 │   │
-│   ├── agentic/            🧠 Agentic Engine: ระบบคิดวิเคราะห์และ Multi-hop search
-│   │   ├── engine.py       Core logic สำหรับการแตกคำถามและประเมินผล
-│   │   ├── formatter.py    จัดการข้อความภาษาไทยสำหรับขั้นตอนต่างๆ บน UI
-│   │   └── types.py        นิยาม Data structures ที่ใช้ร่วมกัน
+│   ├── llm/                🤖 LLM Providers: registry + manager + client ของแต่ละ api_format
+│   │   ├── registry.py     ทะเบียน provider (SQLite) + คีย์จาก env <PROVIDER_ID>_API_KEYS
+│   │   ├── manager.py      สลับ provider/โมเดล
+│   │   ├── openai_chat/ · openai_responses/ · anthropic_messages/ · llamacpp/ · ollama/
+│   │   └── shared/         base client, http, tool stream, prompt cache, types
 │   │
-│   ├── llm/                🤖 LLM Providers: จัดการการเชื่อมต่อโมเดล AI
-│   │   ├── gemini_provider.py จัดการ API Call, Key Rotation, และ Retry logic
-│   │   └── generator.py    API ระดับสูงสำหรับสร้างคำตอบจาก Context
-│   │
-│   ├── prompts/            📜 Prompt Management: แยก Prompt ออกจาก Code
-│   │   ├── prompt_registry.py โหลด Prompt จากไฟล์ .txt แบบ Dynamic
-│   │   └── *.txt           Template สำหรับงานต่างๆ (System, Agentic, Eval)
-│   │
+│   ├── prompts/            📜 persona ของระบบ (personas.json)
 │   ├── key_manager.py      🔑 จัดการ API Keys แบบ Round-robin
-│   ├── query_transformer.py 🪄 จัดการ HyDE Query Transform
+│   ├── database.py         💾 SQLite: chats, messages, settings, documents, providers
+│   ├── ingestor.py         📥 อัปโหลด/ลบเอกสาร ให้ index, ไฟล์ และ DB ตรงกัน
+│   ├── library.py          📂 ที่อยู่ของไฟล์: data/uploads (คลัง) · data/tmp (ไฟล์แนบแชต)
 │   └── document_loader.py  📄 รองรับการโหลดไฟล์หลากหลายฟอร์แมต
 │
-└── web/                    🎨 Frontend: Vanilla HTML/CSS/JS (Dark Theme)
+└── web/                    🎨 Frontend: HTML + static/css + static/js (Dark Theme)
 ```
 
 ### ความสัมพันธ์ระหว่างโมดูล (Data Flow)
@@ -729,21 +731,20 @@ BookMind/
 ```mermaid
 graph LR
     API[api/routes] --> SERVICE[services/chat_service]
-    SERVICE --> RETRIEVAL[core/retrieval/pipeline]
-    SERVICE --> AGENTIC[core/agentic/engine]
-    SERVICE --> GENERATOR[core/llm/generator]
-    GENERATOR --> PROMPT[core/prompts/registry]
-    GENERATOR --> MANAGER[core/llm/manager]
-    MANAGER --> OLLAMA[Ollama]
-    MANAGER --> GEMINI[Gemini]
-    MANAGER --> GROQ[Groq]
+    SERVICE --> RUNNER[core/agent/runner]
+    RUNNER --> LOOP[core/agent/loop]
+    LOOP --> TOOLS[core/agent/tools]
+    TOOLS --> RETRIEVAL[core/retrieval/pipeline]
+    LOOP --> MANAGER[core/llm/manager]
+    MANAGER --> REGISTRY[core/llm/registry]
+    REGISTRY --> CLIENTS[openai_chat / openai_responses / anthropic_messages / llamacpp / ollama]
 ```
 
 **หลักการออกแบบ:**
 - **Model Independence (Agnostic):** ระบบไม่ได้ผูกติดกับโมเดลเดียว มี `llm_manager` ทำหน้าที่เป็น Gateway เชื่อมต่อได้ทุกค่าย
 - **Separation of Concerns:** แยก API, Business Logic, และ Data Access ออกจากกันเด็ดขาด
 - **Modularity:** แต่ละโฟลเดอร์ทำงานเฉพาะด้าน สามารถเปลี่ยนโมดูลหนึ่งโดยไม่กระทบส่วนอื่น
-- **Single Responsibility:** หนึ่งไฟล์ทำหน้าที่เพียงอย่างเดียว (เช่น `engine.py` คิดอย่างเดียว ไม่ยุ่งกับ UI)
+- **Single Responsibility:** หนึ่งไฟล์ทำหน้าที่เพียงอย่างเดียว (เช่น `core/retrieval/pipeline.py` คิดเรื่องค้นหา ไม่ยุ่งกับ UI)
 
 ---
 
@@ -753,9 +754,9 @@ graph LR
 
 ```python
 # === Paths ===
-BASE_DIR     = "/home/mikedev/RAG"
-DATA_DIR     = "/home/mikedev/RAG/data"
-STORAGE_DIR  = "/home/mikedev/RAG/storage"
+BASE_DIR     = os.path.dirname(os.path.abspath(__file__))   # ตามที่โปรเจกต์อยู่จริง
+DATA_DIR     = os.path.join(BASE_DIR, "data")
+STORAGE_DIR  = os.path.join(BASE_DIR, "storage")
 
 # === Models ===
 MODEL_EMBEDDING = ".../intfloat-multilingual-e5-large"   # Bi-Encoder
@@ -1103,18 +1104,19 @@ query + search_results
 
 ```
 core/
-├── retrieval/          🔍 Modular Retrieval Pipeline (Search/Rerank)
-├── agentic/            🧠 Agentic Reasoning Engine (Decompose/Eval)
+├── retrieval/          🔍 Modular Retrieval Pipeline (tokenizer/base_search/keyword/reranker/pipeline)
+├── agent/              🔁 Agent loop (loop/guards/spill/prompts/runner/tools)
 ├── llm/                🤖 LLM Multi-Provider Architecture
-│   ├── manager.py      ✨ หัวใจหลักในการสลับ Provider (Ollama/Gemini/Groq)
-│   ├── generator.py    API ระดับสูงสำหรับสร้างคำตอบ
-│   └── shared/         Types และ Base Classes ที่ใช้ร่วมกัน
-├── prompts/            📜 Prompt Registry & .txt templates
-├── config.py           🔐 Environment & Key loading (Singleton)
-├── key_manager.py      🔑 Round-robin API key rotation
-├── query_transformer.py 🪄 HyDE Transform (Groq)
+│   ├── registry.py     ทะเบียน provider + ชื่อ env ของคีย์ (<PROVIDER_ID>_API_KEYS)
+│   ├── manager.py      ✨ หัวใจหลักในการสลับ Provider และโมเดล
+│   ├── shared/         Types, HTTP client, tool stream, prompt cache
+│   └── openai_chat/ · openai_responses/ · anthropic_messages/ · llamacpp/ · ollama/
+├── prompts/            📜 personas.json
+├── database.py         💾 SQLite (settings, docs, chats, providers)
+├── ingestor.py         📥 อัปโหลด/ลบเอกสาร
+├── library.py          📂 data/uploads · data/tmp
 ├── document_loader.py  📄 Multi-format File Loader
-└── agent_memory.py     💾 Working Memory for Agentic mode
+└── key_manager.py      🔑 Round-robin API key rotation
 ```
 
 ### Config แยก 2 ระดับ (Separation of Concerns)
@@ -1122,9 +1124,10 @@ core/
 | ไฟล์ | หน้าที่ | ตัวอย่าง |
 |------|--------|--------|
 | `config.py` (root) | RAG tuning parameters | CHUNK_SIZE, HYBRID_WEIGHT, RERANK_GAP |
-| `core/config.py` | API keys & LLM settings | GEMINI_API_KEYS, TEMPERATURE |
+| `core/llm/registry.py` | ทะเบียน provider + ชื่อ env ของคีย์ | `<PROVIDER_ID>_API_KEYS`, `SITE_URL`, `SITE_NAME` (header ของ OpenRouter) |
+| `core/llm/llamacpp/config.py`, `core/llm/ollama/config.py` | ค่าตั้งของแต่ละ provider จาก env | `LLAMACPP_TEMPERATURE`, `LLAMACPP_TIMEOUT`, `OLLAMA_NUM_CTX` |
 
-> 🎓 **Singleton Pattern คืออะไร?** `core/config.py` ใช้ Singleton — Design Pattern ที่ทำให้ class มี instance ได้แค่ตัวเดียวทั่วโปรแกรม ทำให้ทุกไฟล์ที่ import settings ได้ค่าเดียวกันทั้งหมด ไม่มีการอ่าน `.env` ซ้ำซ้อน
+> 🎓 **Singleton Pattern คืออะไร?** `core/llm/registry.py` ถือ `registry = ProviderRegistry()` ไว้ตัวเดียวในโปรเซส โมดูลที่ต้องการ provider จึงใช้ตัวเดียวกันทั้งหมดโดยไม่ต้องอ่านค่าใหม่ทุกจุด ส่วน `config.py` อ่านค่าตั้งผ่าน `__getattr__` ทุกครั้งที่เข้าถึง (DB → env → default) จึงไม่ต้อง restart เมื่อเปลี่ยนค่าใน Settings
 
 ### Key Manager — Round-Robin Rotation
 
@@ -1175,7 +1178,7 @@ Web UI ถูกแยกเป็นสัดส่วนโดยใช้ Fas
 
 ### 🎓 Deep Dive: Async Architecture
 
-`web_server.py` ใช้ `asyncio.to_thread()` เพื่อไม่ให้ server ค้าง:
+งานที่บล็อก event loop ถูกย้ายไป thread ด้วย `asyncio.to_thread()` — อยู่ใน `api/routes/chat.py` (`library.purge_temp`), `api/routes/admin.py` (`creator.remove_document`) และ `core/ingestor.py` (ingest/ลบเอกสาร + reload searcher) ส่วน `web_server.py` เองมีแค่ mount router และ static:
 
 ```
 ปัญหา:
@@ -1184,9 +1187,9 @@ Web UI ถูกแยกเป็นสัดส่วนโดยใช้ Fas
 - ถ้าเรียก search ตรงๆ → server จะค้าง (รับ request อื่นไม่ได้)
 
 วิธีแก้:
-- asyncio.to_thread(search) → ย้ายงานหนักไป thread แยก
+- asyncio.to_thread(fn) → ย้ายงานหนัก (ingest, ลบเอกสาร, purge ไฟล์ชั่วคราว) ไป thread แยก
+- ฝั่งแชต: services/chat_service.py รัน core/agent/runner.run_agent (generator แบบ sync) ใน worker thread แล้ว relay event ผ่าน queue
 - event loop ยังว่างรับ request อื่นได้
-- เมื่อ search เสร็จ → กลับมาใช้ผลลัพธ์ใน async context
 ```
 
 ### Technical Stack
@@ -1219,8 +1222,18 @@ Web UI ถูกแยกเป็นสัดส่วนโดยใช้ Fas
 
 ```
 POST /api/ask
-Body: { "query": "...", "use_hyde": true }
-Response: SSE stream (event: status → hyde → sources → token* → done)
+Body: {
+  "query": "...",          // required
+  "provider": "llamacpp",  // optional — เว้นได้ ใช้ค่าเริ่มต้นของผู้ให้บริการ
+  "model": "...",          // optional
+  "chat_id": "...",        // optional — ไม่ส่ง = เริ่มบทสนทนาใหม่
+  "persona_id": "...",     // optional — ไม่ส่ง = persona จาก Settings
+  "use_web_search": false, // optional — เปิด tool ค้นเว็บ
+  "temp_file_path": "...", // optional — ไฟล์แนบจาก POST /api/chat/upload_temp
+  "temp_file_name": "..."  // optional — ชื่อเดิมของไฟล์แนบ
+}
+Response: SSE stream (chat_id → session_init → status → step_start → token* → tool_call / tool_result → sources → done)
+Legacy body fields `mode` และ `use_hyde` ยังรับได้แต่ถูกเมิน
 ```
 
 ### Frontend Features
@@ -1238,35 +1251,38 @@ Response: SSE stream (event: status → hyde → sources → token* → done)
 ## 14. โครงสร้างไฟล์และหน้าที่
 
 ```
-RAG/
-├── config.py               # ⚙️  Central config (paths, models, tuning, agentic)
-├── rag_creator.py          # 🔨 Chunking + embedding + index building
-├── rag_searcher.py         # 🔍 Hybrid search + adaptive reranking
-├── build_index.py          # ▶️  CLI: build/rebuild index
-├── search.py               # ▶️  CLI: interactive search
-├── ask.py                  # 🤖 CLI: full RAG pipeline (Classic + Agentic)
-├── web_server.py           # 🌐 FastAPI + SSE (Classic + Agentic)
-├── test_rag.py             # ✅ Test suite (search)
-├── test_agentic.py         # 🧪 Test suite (agentic pipeline)
+BookMind/
+├── config.py               # ⚙️  Central config (paths จาก __file__, ชื่อ index, tuning ของ retrieval)
+├── rag_creator.py          # 🔨 TextChunker + embedding + FAISS/BM25 index
+├── rag_searcher.py         # 🔍 Facade: RAGSearcher (load_index, search, neighbors)
+├── build_index.py          # ▶️  CLI: build/rebuild index จาก data/uploads
+├── web_server.py           # 🌐 FastAPI: mount router + static (พอร์ตจาก APP_PORT)
+├── discord_bot.py          # 💬 บอท Discord → /api/ask
+├── run_all.sh              # 🚀 รันเว็บ (+ Discord bot ถ้าตั้ง DISCORD_TOKEN)
+│
+├── api/                    # 🌐 Routers + SSE
+│   ├── routes/             #   chat.py, admin.py, providers.py, rag_models.py
+│   └── sse_handlers.py     #   แปลง event ของ agent เป็น SSE
+│
+├── services/               # 🧠 Orchestration
+│   ├── chat_service.py     #   รัน runner ใน worker thread + queue
+│   └── persona_service.py  #   persona (core/prompts/personas.json)
 │
 ├── core/                   # 📦 Core modules
-│   ├── config.py           #   🔐 .env loader (API keys)
-│   ├── key_manager.py      #   🔑 Round-robin key rotation
-│   ├── llm_generator.py    #   🤖 Gemini generation
-│   ├── query_transformer.py#   🪄 HyDE + Query Rewriting
-│   ├── query_decomposer.py #   🧠 Query Decomposition
-│   ├── evaluator.py        #   📊 Sufficiency Evaluator
-│   ├── agent_memory.py     #   💾 Working Memory + Balanced Selection
-│   └── agentic_controller.py#  🔄 Agentic Orchestrator
+│   ├── agent/              #   loop, guards, spill, prompts, runner, tools/
+│   ├── llm/                #   registry, manager, client แต่ละ api_format, shared/
+│   ├── retrieval/          #   tokenizer, base_search, keyword, reranker, pipeline, embedder, index_meta
+│   ├── prompts/            #   personas.json
+│   ├── database.py         #   💾 SQLite (chats, messages, settings, documents, providers)
+│   ├── ingestor.py         #   📥 อัปโหลด/ลบเอกสาร ให้ index + ไฟล์ + DB ตรงกัน
+│   ├── library.py          #   📂 data/uploads (คลัง) · data/tmp (ไฟล์แนบแชต, ล้างเมื่อเก่า)
+│   ├── document_loader.py  #   📄 โหลด .jsonl/.pdf/.docx/.md/...
+│   └── key_manager.py      #   🔑 Round-robin key rotation
 │
-├── web/                    # 🎨 Frontend
-│   ├── index.html
-│   ├── style.css
-│   └── app.js
-│
-├── data/                   # 📂 Source .jsonl files
-├── storage/                # 💾 FAISS + BM25 indices
-└── .env                    # 🔐 API keys
+├── web/                    # 🎨 Frontend: HTML + static/css + static/js
+├── data/                   # 📂 uploads/ (ต้นฉบับ) + bookmind.db
+├── storage/                # 💾 <INDEX_NAME>.faiss, _data.pkl, _keyword.pkl, _docs.json, _meta.json
+└── .env                    # 🔐 คีย์/endpoint (ดู .env.example)
 ```
 
 ---
@@ -1291,25 +1307,27 @@ RERANK_SCORE_GAP = 0.15      # Skip reranker if gap > threshold
 # Search tuning
 TOP_K_RETRIEVAL = 10    # FAISS candidates
 TOP_K_DISPLAY   = 5     # Final results shown
-ENABLE_HYDE     = True  # HyDE query transform on/off
+# ค่าข้างบนอยู่ใน _DEFAULTS ของ config.py อ่านผ่าน __getattr__ (DB → env → default)
 
-# 🧠 Agentic RAG
-AGENTIC_MAX_ITERATIONS = 3        # Max search loop iterations
-AGENTIC_SUFFICIENCY_THRESHOLD = 0.7  # Stop when confidence ≥ 0.7
-AGENTIC_MAX_CHUNKS = 20           # Max chunks across all iterations
+# ไม่มี ENABLE_HYDE / AGENTIC_* ในโค้ดปัจจุบัน — HyDE และ Agentic RAG ถูกแทนที่ด้วย agent loop
 ```
 
-### `core/config.py` — API Keys & LLM Settings
+### ค่าตั้งของ LLM / provider — `core/llm/`
+
+LLM settings ไม่ได้อยู่ใน `config.py` และไม่มีคลาส config แบบ Singleton — `.env` ถูกโหลดครั้งเดียวตอน import `core/llm/registry.py` (`load_dotenv`) และ provider แต่ละตัวอ่าน env ของตัวเองตอนสร้าง client:
 
 ```python
-# Environment Variables (via .env file)
-GEMINI_API_KEYS     # Comma-separated Gemini API keys (10 keys)
-GROQ_API_KEYS       # Comma-separated Groq API keys (3 keys)
-GEMINI_MODEL        # Default: gemini-2.5-flash
-GEMINI_TEMPERATURE  # Default: 0.3
-GROQ_MODEL          # Default: llama-3.3-70b-versatile
-GROQ_TEMPERATURE    # Default: 0.7
+# core/llm/llamacpp/config.py
+LLAMACPP_BASE_URL, LLAMACPP_MODEL, LLAMACPP_TEMPERATURE, LLAMACPP_MAX_TOKENS, LLAMACPP_TIMEOUT
+
+# core/llm/ollama/config.py
+OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_TEMPERATURE, OLLAMA_NUM_CTX
+
+# core/llm/registry.py (env_key_name) — คีย์ของทุก provider คั่นด้วย ,
+<PROVIDER_ID>_API_KEYS     # เช่น OPENAI_API_KEYS, OPENROUTER_API_KEYS
 ```
+
+คีย์ยังบันทึกผ่านหน้า `/providers` ได้ (เก็บใน SQLite) และใช้แทน env ได้เลย
 
 ---
 

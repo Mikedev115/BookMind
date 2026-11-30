@@ -2,7 +2,7 @@
 Central configuration for the RAG layer (paths, RAG models, retrieval tuning).
 
 This file knows nothing about the answering LLM. LLM settings live in
-core/config.py and core/llm/**. The RAG layer has three independently swappable
+core/llm/** (registry, manager, per-provider clients). The RAG layer has three independently swappable
 model slots, each configured here:
 
     slot              env var              DB setting key       default
