@@ -18,6 +18,31 @@ async function load() {
         return;
     }
     render();
+    refreshModelCounts();
+}
+
+/* เชื่อมต่อได้แล้วให้รายชื่อโมเดลกลับมาเอง — ไม่ต้องกด "ดึงรายการโมเดล"
+ * /api/llm-models ถาม /models เฉพาะรายที่แคชเก่าหรือยังว่าง แล้วคืนทั้งชุด:
+ * ตัวเลขโมเดลจึงอัปเดตเองหลังเพิ่ม/แก้/ทดสอบ โดยไม่บล็อกการวาดรายการ */
+let refreshingCounts = false;
+async function refreshModelCounts() {
+    if (refreshingCounts) return;
+    refreshingCounts = true;
+    try {
+        const byId = await api('GET', '/api/llm-models');
+        let changed = false;
+        for (const p of providers) {
+            const models = byId[p.id];
+            if (!models || models.join('\u0000') === p.models.join('\u0000')) continue;
+            p.models = models;
+            changed = true;
+        }
+        if (changed) render();
+    } catch (e) {
+        /* ตัวเลขโมเดลเป็นข้อมูลเสริม: ดึงไม่ได้ก็ปล่อยเลขเดิมไว้ ไม่เด้ง error ใส่ผู้ใช้ */
+    } finally {
+        refreshingCounts = false;
+    }
 }
 
 function statusPill(p) {
