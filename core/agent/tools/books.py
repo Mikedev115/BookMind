@@ -66,8 +66,10 @@ class SearchBooksTool(Tool):
         if err:
             return err
         query = args["query"].strip()
-        top_k = max(1, min(int(args.get("top_k") or config.TOP_K_RETRIEVAL), MAX_RESULTS))
-        hits = searcher.search_detailed(query, top_k=top_k)
+        # สองค่าคนละหน้าที่: TOP_K_RETRIEVAL = ขนาดกองที่ค้นและจัดอันดับ · TOP_K_DISPLAY = จำนวนที่ส่งให้ LLM
+        # (สไลเดอร์ในหน้า Settings เขียน top_k_display — ถ้าไม่ต่อค่านี้ ผู้ใช้หมุนแล้วไม่มีอะไรเกิดขึ้น)
+        display_k = max(1, min(int(args.get("top_k") or config.TOP_K_DISPLAY), MAX_RESULTS))
+        hits = searcher.search_detailed(query, top_k=max(display_k, config.TOP_K_RETRIEVAL))[:display_k]
         if not hits:
             return ToolResult(
                 f"No passages found for '{query}'. Try different wording or a broader query.",
