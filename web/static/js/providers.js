@@ -9,6 +9,7 @@ import { api, listProviders, openProviderSheet, FORMAT_LABEL, PROVIDERS_CHANGED 
 const list = document.getElementById('pvList');
 const count = document.getElementById('pvCount');
 let providers = [];
+let localStates = {};   // id -> ผลตรวจเซิร์ฟเวอร์ local (รันอยู่ไหม/โมเดล/คำใบ้)
 
 async function load() {
     try {
@@ -19,6 +20,37 @@ async function load() {
     }
     render();
     refreshModelCounts();
+    loadLocalStates();
+}
+
+/* สถานะเซิร์ฟเวอร์ในเครื่อง: ถามครั้งเดียวได้ครบทั้งรันอยู่/ไม่รัน/โมเดล — หน้าจอไม่ต้องรอกดอะไร */
+async function loadLocalStates() {
+    try {
+        const states = await api('GET', '/api/local-servers');
+        let changed = false;
+        for (const st of states) {
+            const prev = localStates[st.id];
+            if (!prev || prev.running !== st.running || (prev.models || []).length !== (st.models || []).length) changed = true;
+            localStates[st.id] = st;
+            // ตัวเลขบนแถวใช้รายการที่ตรวจได้จริง ไม่รอแคชเดิมของ registry (ผลตรวจคือของสด ณ ตอนโหลด)
+            const p = providers.find((x) => x.id === st.id);
+            const ids = (st.models || []).map((m) => m.id);
+            if (p && st.running && ids.length && ids.join('\u0000') !== p.models.join('\u0000')) {
+                p.models = ids;
+                changed = true;
+            }
+        }
+        if (changed) render();
+    } catch (e) {
+        /* สถานะเป็นข้อมูลเสริม — ดึงไม่ได้ก็ไม่ควรเด้ง error ใส่ผู้ใช้ */
+    }
+}
+
+/* โมเดลที่ตรวจได้สด ๆ — ส่งให้ชีตแก้ไข แสดงได้ทันทีโดยไม่ต้องกด "ดึงรายการโมเดล" */
+function withLocalModels(p) {
+    const st = localStates[p.id];
+    if (!st || !st.running || !(st.models || []).length) return p;
+    return { ...p, fetched_models: st.models.map((m) => m.id) };
 }
 
 /* เชื่อมต่อได้แล้วให้รายชื่อโมเดลกลับมาเอง — ไม่ต้องกด "ดึงรายการโมเดล"
@@ -48,7 +80,18 @@ async function refreshModelCounts() {
 function statusPill(p) {
     if (!p.enabled) return '<span class="pill">ปิดอยู่</span>';
     if (p.requires_key && !p.has_key) return '<span class="pill pill-orange">ยังไม่มีคีย์</span>';
+    const st = localStates[p.id];
+    if (st && st.running) return '<span class="pill pill-green">กำลังทำงาน</span>';
+    if (st && !st.running) return '<span class="pill pill-orange">ไม่ได้เปิด</span>';
     return '<span class="pill pill-green">พร้อมใช้</span>';
+}
+
+/* แถวของเซิร์ฟเวอร์ที่ไม่ได้เปิด: บอกเหตุและวิธีเปิด — "ทำไมโมเดลไม่ขึ้น" ต้องตอบได้บนหน้านี้ */
+function localHint(p) {
+    const st = localStates[p.id];
+    if (!st || st.running) return '';
+    const why = st.error ? esc(st.error) : 'ยังไม่ได้เปิด';
+    return `<div class="pv-hint">${icon('info')} <span>${why}${st.hint ? ` — ${esc(st.hint)}` : ''}</span></div>`;
 }
 
 function render() {
@@ -60,7 +103,9 @@ function render() {
     }
     list.innerHTML = providers.map((p) => `
         <div class="row pv-row ${p.enabled ? '' : 'is-off'}" data-id="${esc(p.id)}">
-            <span class="avatar" aria-hidden="true">${esc((p.name || p.id).charAt(0))}</span>
+            <span class="avatar ${p.logo ? 'has-logo' : ''}" aria-hidden="true">${p.logo
+                ? `<img class="avatar-img" src="/static/logos/${esc(p.logo)}.svg?v=1" alt="">`
+                : esc((p.name || p.id).charAt(0))}</span>
             <div class="row-text">
                 <div class="row-title pv-name">
                     <span>${esc(p.name)}</span>
@@ -76,6 +121,7 @@ function render() {
                     <span>${icon('key')} ${p.has_key ? (p.key_source === 'env' ? 'คีย์จาก .env' : `มีคีย์ ${p.key_count} ตัว`) : 'ไม่มีคีย์'}</span>
                     <span>${icon('cube')} ${p.models.length} โมเดล</span>
                 </div>
+                ${localHint(p)}
             </div>
             <div class="row-control pv-actions">
                 <button class="btn btn-ghost btn-sm" data-act="test" type="button">${icon('plug')} ทดสอบ</button>
@@ -96,7 +142,7 @@ list.addEventListener('click', async (ev) => {
     const html = btn.innerHTML;
     try {
         if (act === 'edit') {
-            openProviderSheet({ provider: p, onSaved: load });
+            openProviderSheet({ provider: withLocalModels(p), onSaved: load });
         } else if (act === 'delete') {
             if (!await confirmDialog({ title: `ลบผู้ให้บริการ “${p.name}” ?`, message: 'คีย์ที่บันทึกไว้จะถูกลบไปด้วย', confirmText: 'ลบ', danger: true })) return;
             await api('DELETE', `/api/providers/${encodeURIComponent(id)}`);

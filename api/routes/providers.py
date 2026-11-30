@@ -9,11 +9,13 @@ Provider Routes — จัดการผู้ให้บริการโม
   GET    /api/llm-models                    {provider_id: [model, ...]} ของ provider ที่พร้อมใช้
   GET    /api/llm-default                   {provider, model} ค่าเริ่มต้นของโมเดลตอบ
 """
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from core.llm import local as _local
 from core.llm import manager as _manager
 from core.llm.registry import API_FORMATS, RegistryError
 from core.llm.shared.tool_stream import LLMError
@@ -86,6 +88,23 @@ def refresh_models(provider_id: str):
     except LLMError as e:
         raise HTTPException(status_code=502, detail=f"ดึงรายการโมเดลไม่สำเร็จ: {e}")
     return {"fetched": len(fetched), "provider": _mgr().registry.get(p.id).public()}
+
+
+@router.get("/local-servers")
+def local_servers(force: bool = False):
+    """สถานะของเซิร์ฟเวอร์ local ทั้งสาม (llama.cpp / Ollama / LM Studio)
+
+    ถามพร้อมกันเพราะแต่ละตัวมี timeout ของตัวเอง — ตัวที่ไม่ได้เปิดต้องไม่ทำให้ตัวอื่นรอ
+    force=true = ไม่ใช้แคช 15 วิ (กด "ตรวจใหม่")
+    """
+    m = _mgr()
+    pairs = [(pid, m.registry.get(pid)) for pid in _local.ORDER]
+    pairs = [(pid, p) for pid, p in pairs if p is not None]
+    if not pairs:
+        return []
+    with ThreadPoolExecutor(max_workers=len(pairs)) as pool:
+        states = list(pool.map(lambda pair: _local.public_state(pair[0], pair[1].base_url, force=force), pairs))
+    return states
 
 
 @router.post("/providers/{provider_id}/test")

@@ -54,6 +54,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "api_format": "openai-chat",
         "client": "llamacpp",
         "requires_key": False,
+        "logo": "llamacpp",
         "default_model_floor": lambda: os.getenv("LLAMACPP_MODEL", "local"),
     },
     "ollama": {
@@ -62,6 +63,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "api_format": "openai-chat",
         "client": "ollama",
         "requires_key": False,
+        "logo": "ollama",
     },
     "lmstudio": {
         "name": "LM Studio (ในเครื่อง)",
@@ -69,6 +71,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "api_format": "openai-chat",
         "requires_key": False,
         "local": True,
+        "logo": "lmstudio",
     },
 }
 
@@ -160,6 +163,8 @@ class Provider:
             "models_fetched_at": self.models_fetched_at or None,
             "enabled": self.enabled,
             "builtin": self.builtin,
+            # โลโก้แบรนด์ของเซิร์ฟเวอร์ local (ไฟล์อยู่ที่ web/static/logos/<logo>.svg) — ค่ายอื่นไม่มี
+            "logo": (self.preset.get("logo") or None) if self.builtin else None,
             "available": self.available,
         }
 
