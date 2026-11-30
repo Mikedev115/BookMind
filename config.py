@@ -153,8 +153,6 @@ def __getattr__(name):
         return _resolve_managed(name)
     if name in _DEFAULTS:
         return _get_setting_from_db(name.lower(), _DEFAULTS[name])
-    if name == "FORCE_CPU_FOR_RAG":      # legacy name
-        return _resolve_managed("RAG_DEVICE") == "cpu"
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 

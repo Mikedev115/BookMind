@@ -16,10 +16,9 @@ class Ingestor:
     (services.chat_service.ChatService.reload_searcher). It is NOT needed to exist at construction time:
     the first upload on a fresh install happens before any index does.
     """
-    def __init__(self, reload_index: Optional[Callable[[], object]] = None, searcher_instance=None):
+    def __init__(self, reload_index: Optional[Callable[[], object]] = None):
         self._creator = None
         self._reload_index = reload_index
-        self.searcher = searcher_instance      # legacy: an object with .reload_index()
 
     @property
     def creator(self):
@@ -29,7 +28,7 @@ class Ingestor:
         return self._creator
 
     async def _reload(self):
-        fn = self._reload_index or (self.searcher.reload_index if self.searcher else None)
+        fn = self._reload_index
         if fn:
             await asyncio.to_thread(fn)
 

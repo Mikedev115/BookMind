@@ -21,7 +21,7 @@ from core.llm import manager as manager_mod
 from core.llm.manager import LLMManager
 from core.llm.registry import PRESETS, ProviderRegistry
 from core.llm.shared.tool_stream import LLMError
-from core.llm.shared.types import Message, ProviderName, ToolSpec
+from core.llm.shared.types import Message, ToolSpec
 from test_llm_clients import stub  # noqa: F401  (fixture)
 
 SECRET = "sk-super-secret-key-999"
@@ -155,7 +155,7 @@ def test_manager_runs_custom_provider_by_id(env):
     assert mgr.generate("my-vllm", msgs, model_name="whatever").text == "สวัสดีจาก chat"
     assert stub.requests[-1]["body"]["model"] == "whatever"  # id ที่ไม่อยู่ในรายการถูกส่งไปตามนั้น
     assert stub.requests[-1]["headers"]["Authorization"] == f"Bearer {SECRET}"
-    chunks = list(mgr.chat_stream(ProviderName("my-vllm"), msgs, [ToolSpec("t", "d")], "m"))
+    chunks = list(mgr.chat_stream("my-vllm", msgs, [ToolSpec("t", "d")], "m"))
     assert chunks[-1].kind == "finish"
     # ไม่ระบุโมเดล + ไม่มีรายการ -> ถาม /models แล้วใช้ตัวแรก
     mgr.generate("my-vllm", msgs)
@@ -205,8 +205,3 @@ def test_defaults_from_settings_then_env(env, monkeypatch):
     assert client.get("/api/llm-default").json() == {"provider": "my-vllm", "model": "chosen-model"}
     monkeypatch.setenv("GROQ_MODEL", "from-env")
     assert mgr.default_model("groq") == "from-env"
-
-
-def test_legacy_provider_name_accepts_custom_ids():
-    assert ProviderName("groq") is ProviderName.GROQ
-    assert ProviderName("my-x") == "my-x" and ProviderName("MY-X").value == "my-x"

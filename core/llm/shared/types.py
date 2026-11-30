@@ -1,39 +1,10 @@
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import Optional, List, Dict, Any
 
 
-class ProviderName(str, Enum):
-    """
-    LEGACY: ชื่อ provider แบบ enum — ตอนนี้ provider คือ "id string" ใน registry (core/llm/registry.py)
-    enum นี้ยังอยู่เพื่อโค้ดเก่า และยอมรับ id อะไรก็ได้ (เช่น custom provider) ผ่าน _missing_
-    เช่น ProviderName("my-vllm") == "my-vllm"
-    """
-    GEMINI = "gemini"
-    LLAMACPP = "llamacpp"
-    OLLAMA = "ollama"
-    OPENROUTER = "openrouter"
-    GROQ = "groq"
-    OPENAI = "openai"
-    ANTHROPIC = "anthropic"
-
-    @classmethod
-    def _missing_(cls, value):
-        if isinstance(value, str) and value.strip():
-            value = value.strip().lower()
-            for member in cls:
-                if member.value == value:
-                    return member
-            obj = str.__new__(cls, value)
-            obj._name_ = value.upper().replace("-", "_")
-            obj._value_ = value
-            return obj
-        return None
-
-
 def provider_id(provider) -> str:
-    """รับ ProviderName หรือ str แล้วคืน id เป็น str เสมอ"""
-    return str(getattr(provider, "value", provider)).strip().lower()
+    """รับ provider (id string) แล้วคืน id เป็น str เสมอ"""
+    return str(provider).strip().lower()
 
 
 @dataclass
