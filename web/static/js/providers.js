@@ -4,7 +4,7 @@
 import { icon, esc } from './icons.js?v=1';
 import { toast } from './toast.js?v=1';
 import { confirmDialog } from './confirm.js?v=1';
-import { api, listProviders, openProviderSheet, FORMAT_LABEL, PROVIDERS_CHANGED } from './providers_ui.js?v=2';
+import { api, listProviders, openProviderSheet, FORMAT_LABEL, PROVIDERS_CHANGED } from './providers_ui.js?v=3';
 
 const list = document.getElementById('pvList');
 const count = document.getElementById('pvCount');

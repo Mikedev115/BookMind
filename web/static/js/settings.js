@@ -1,7 +1,7 @@
 /* Settings page — loads/saves /api/settings, personas, RAG tuning. Provider/model adding is shared with the chat page. */
 import { API } from './api.js?v=6';
 import { toast } from './toast.js?v=1';
-import { openProviderSheet, openAddModelDialog, refreshProviderModels, PROVIDERS_CHANGED } from './providers_ui.js?v=2';
+import { openProviderSheet, openAddModelDialog, refreshProviderModels, PROVIDERS_CHANGED } from './providers_ui.js?v=3';
 
 let allModels = {};
 let allPersonas = {};

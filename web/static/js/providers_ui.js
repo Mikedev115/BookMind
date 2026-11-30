@@ -262,10 +262,21 @@ async function requestClose() {
 
 const firstModel = (p) => (p && ((p.manual_models || [])[0] || (p.fetched_models || [])[0])) || null;
 
+/* path จริงของปลายทางที่มี client เฉพาะ: ไม่ใช่ /chat/completions ของ OpenAI
+ * (เลือก "รูปแบบ API" ไม่มีผลกับสองเจ้านี้ — ฟอร์มจึงต้องบอกเส้นทางที่ระบบจะเรียกจริง) */
+const CLIENT_PATH = { ollama: '/api/chat', llamacpp: '/v1/chat/completions' };
+
 function updateBaseHint() {
     const { r } = sheet;
-    const path = FORMAT_PATH[r.format.value] || '';
+    const clientPath = CLIENT_PATH[r.id.value.trim()];
     let base = r.base.value.trim().replace(/\/+$/, '');
+    if (clientPath) {
+        r.baseHint.textContent = base
+            ? `จะเรียก ${base}${clientPath} (API ของโปรแกรมนี้เอง)`
+            : `ระบบจะต่อ ${clientPath} ท้าย Base URL`;
+        return;
+    }
+    const path = FORMAT_PATH[r.format.value] || '';
     if (r.format.value === 'anthropic-messages') base = base.replace(/\/v1$/, '');
     r.baseHint.textContent = base ? `จะเรียก ${base}${path}` : `ระบบจะต่อ ${path} ท้าย Base URL`;
 }

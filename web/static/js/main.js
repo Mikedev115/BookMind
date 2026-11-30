@@ -9,7 +9,7 @@ import { initChatFiles, getCurrentTempFile, getCurrentFileInfo } from './chat_fi
 import { icon } from './icons.js?v=1';
 import { toast } from './toast.js?v=1';
 import { confirmDialog } from './confirm.js?v=1';
-import { openProviderSheet, openAddModelDialog, refreshProviderModels, PROVIDERS_CHANGED } from './providers_ui.js?v=2';
+import { openProviderSheet, openAddModelDialog, refreshProviderModels, PROVIDERS_CHANGED } from './providers_ui.js?v=3';
 
 let currentChatId = null;
 let currentPersonaId = null;       // null = server uses the persona saved in Settings
