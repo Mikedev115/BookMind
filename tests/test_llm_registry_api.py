@@ -52,28 +52,26 @@ def test_presets_seeded_and_listed(env):
     mgr, client, _ = env
     rows = client.get("/api/providers").json()
     ids = [r["id"] for r in rows]
-    assert ids == list(PRESETS)  # llamacpp, ollama, gemini, groq, openrouter, openai, anthropic
+    assert ids == list(PRESETS)  # llamacpp, ollama, lmstudio — ของ local ที่มากับระบบ
     by = {r["id"]: r for r in rows}
     assert by["llamacpp"]["builtin"] and by["llamacpp"]["has_key"] is False and by["llamacpp"]["available"] is True
-    assert by["anthropic"]["api_format"] == "anthropic-messages" and by["anthropic"]["available"] is False
+    assert by["lmstudio"]["requires_key"] is False and by["lmstudio"]["available"] is True
     for r in rows:
         assert set(r) >= {"id", "name", "base_url", "api_format", "has_key", "models", "enabled", "builtin", "available"}
 
 
 def test_env_keys_fallback_and_rotation(env, monkeypatch):
-    mgr, client, _ = env
-    monkeypatch.setenv("GEMINI_API_KEYS", "g1, g2")
-    monkeypatch.setenv("MY_VLLM_API_KEYS", "v1")
-    gem = mgr.registry.get("gemini")
-    assert gem.has_key and gem.public()["key_source"] == "env" and gem.public()["key_count"] == 2
-    km = mgr.registry.key_manager(gem)
-    assert [km.get_key() for _ in range(3)] == ["g1", "g2", "g1"]
-    assert mgr.registry.key_manager(mgr.registry.get("gemini")) is km  # คงตัวเดิม รอบหมุนต่อเนื่อง
-    assert gem.available is True
+    mgr, client, stub = env
     # custom id ที่มี - ใช้ _ ใน env
-    create_custom(client, env[2])
+    monkeypatch.setenv("MY_VLLM_API_KEYS", "g1, g2")
+    create_custom(client, stub)
     mgr.registry.save("my-vllm", clear_key=True)
-    assert mgr.registry.get("my-vllm").public()["key_source"] == "env"
+    p = mgr.registry.get("my-vllm")
+    assert p.has_key and p.public()["key_source"] == "env" and p.public()["key_count"] == 2
+    km = mgr.registry.key_manager(p)
+    assert [km.get_key() for _ in range(3)] == ["g1", "g2", "g1"]
+    assert mgr.registry.key_manager(mgr.registry.get("my-vllm")) is km  # คงตัวเดิม รอบหมุนต่อเนื่อง
+    assert p.available is True
 
 
 def test_create_update_delete_custom_and_key_never_leaks(env):
@@ -101,7 +99,7 @@ def test_validation_errors_are_thai_400(env):
     assert create_custom(client, stub, id="Bad ID").status_code == 400
     assert create_custom(client, stub, base_url="ftp://x").status_code == 400
     assert create_custom(client, stub, api_format="soap").status_code == 400
-    r = client.delete("/api/providers/gemini")
+    r = client.delete("/api/providers/llamacpp")
     assert r.status_code == 400 and "ลบ" in r.json()["detail"]
     assert client.delete("/api/providers/nope").status_code == 400
     assert client.post("/api/providers/nope/test").status_code == 404
@@ -109,9 +107,9 @@ def test_validation_errors_are_thai_400(env):
 
 def test_builtin_edit_keeps_preset_flag(env):
     mgr, client, _ = env
-    r = client.post("/api/providers", json={"id": "groq", "api_key": SECRET, "enabled": False})
+    r = client.post("/api/providers", json={"id": "ollama", "api_key": SECRET, "enabled": False})
     assert r.json()["builtin"] is True and r.json()["enabled"] is False and SECRET not in r.text
-    assert "groq" not in client.get("/api/llm-models").json()
+    assert "ollama" not in client.get("/api/llm-models").json()
 
 
 def test_models_refresh_and_manual_merge(env):
@@ -135,8 +133,8 @@ def test_test_endpoint(env):
     stub.mode = "401"
     bad = client.post("/api/providers/my-vllm/test").json()
     assert bad["ok"] is False and "API key" in bad["message"] and SECRET not in json.dumps(bad)
-    nokey = client.post("/api/providers/openai/test").json()
-    assert nokey["ok"] is False
+    # ค่ายภายนอกไม่ได้มากับระบบแล้ว — ยิงไปที่ id ที่ไม่มี = 404
+    assert client.post("/api/providers/openai/test").status_code == 404
 
 
 def test_llm_models_contract(env):
@@ -191,17 +189,44 @@ def test_builtin_clients(env):
     assert isinstance(c, LlamaCppClient) and c.cfg.port == 9999 and c.model_name  # ชื่อโมเดล floor ของ llama-server
     assert isinstance(mgr._client("ollama", "x"), OllamaClient)
     # ที่อยู่ของ preset ที่ตรงกับค่าเริ่มต้นไม่ถูกบันทึกทับ (ยังตาม env)
-    assert mgr.registry.db.get_provider_row("gemini")["base_url"] == ""
+    assert mgr.registry.db.get_provider_row("ollama")["base_url"] == ""
 
 
 def test_defaults_from_settings_then_env(env, monkeypatch):
     mgr, client, stub = env
     assert mgr.default_provider() == "llamacpp"
-    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
-    assert mgr.default_provider() == "groq"
+    monkeypatch.setenv("DEFAULT_PROVIDER", "ollama")
+    assert mgr.default_provider() == "ollama"
     mgr.registry.db.set_setting("gen_provider", "my-vllm")
     mgr.registry.db.set_setting("gen_model", "chosen-model")
     assert mgr.default_provider() == "my-vllm" and mgr.default_model() == "chosen-model"
     assert client.get("/api/llm-default").json() == {"provider": "my-vllm", "model": "chosen-model"}
-    monkeypatch.setenv("GROQ_MODEL", "from-env")
-    assert mgr.default_model("groq") == "from-env"
+    monkeypatch.setenv("OLLAMA_MODEL", "from-env")
+    assert mgr.default_model("ollama") == "from-env"
+
+
+def test_defaults_are_the_three_local_servers(env):
+    """ค่าเริ่มต้น = 3 เจ้า local ที่ไม่ต้องใช้คีย์ เปิดแอปแล้วเลือกใช้ได้เลย"""
+    _, client, _ = env
+    assert list(PRESETS) == ["llamacpp", "ollama", "lmstudio"]
+    rows = {r["id"]: r for r in client.get("/api/providers").json()}
+    for pid, url in [("llamacpp", "http://127.0.0.1:8080"),
+                    ("ollama", "http://localhost:11434"),
+                    ("lmstudio", "http://localhost:1234/v1")]:
+        r = rows[pid]
+        assert r["builtin"] is True and r["requires_key"] is False and r["available"] is True
+        assert r["base_url"] == url, (pid, r["base_url"])
+
+
+def test_legacy_vendor_rows_are_dropped_on_seed(env):
+    """ค่ายภายนอกที่เคยมากับระบบต้องไม่ค้างเป็นแถวเปล่า (base_url ว่าง = กดใช้ไม่ได้)"""
+    mgr, _, _ = env
+    mgr.registry.db.insert_provider_row(
+        "gemini", ignore_existing=True, name="Google Gemini", base_url="",
+        api_format="openai-chat", api_keys="", models="[]", manual_models="[]",
+        models_fetched_at=0, enabled=1, builtin=1,
+    )
+    fresh = ProviderRegistry(db=mgr.registry.db)
+    ids = [p.id for p in fresh.list()]
+    assert "gemini" not in ids
+    assert ids == ["llamacpp", "ollama", "lmstudio"]

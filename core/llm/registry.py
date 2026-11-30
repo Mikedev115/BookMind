@@ -32,12 +32,16 @@ MODELS_CACHE_TTL = 6 * 3600  # วินาที — แคชรายกา�
 
 
 # ──────────────────────────────────────────────
-# PRESETS — ค่าสำเร็จรูป (แก้ในหน้าเว็บได้ ยกเว้นลบ)
 #   base_url   : str หรือ callable (อ่าน env ตอนใช้)
 #   client     : ชนิด client พิเศษ ("llamacpp" | "ollama") — ไม่ระบุ = ตาม api_format
+#   local      : เซิร์ฟเวอร์ในเครื่อง — ถาม /models สดทุกครั้ง ไม่รอแคช 6 ชม.
 #   requires_key : ต้องมีคีย์ถึงจะถือว่า "พร้อมใช้"
 #   model_filter : regex ของ id ที่ตัดทิ้งจากรายการ /models (เช่น embedding)
 #   headers    : header เพิ่มเติม (callable)
+#
+# PRESETS = เฉพาะเซิร์ฟเวอร์ local สามเจ้า (ไม่ต้องใช้คีย์ เปิดแอปแล้วใช้ได้เลย) ค่ายภายนอก
+# (OpenAI, Anthropic, Gemini, Groq, OpenRouter ฯลฯ) ไม่มากับระบบ — ผู้ใช้เพิ่มเองที่หน้า /providers
+# ด้วย Base URL + รูปแบบ API. ที่อยู่ในรายการนี้ถูก seed กลับมาทุกครั้ง; แถวที่ถอดออกจะถูกลบตอน seed
 # ──────────────────────────────────────────────
 def _env(name: str, default: str) -> Callable[[], str]:
     return lambda: os.getenv(name, default)
@@ -59,41 +63,12 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "client": "ollama",
         "requires_key": False,
     },
-    "gemini": {
-        "name": "Google Gemini",
-        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "lmstudio": {
+        "name": "LM Studio (ในเครื่อง)",
+        "base_url": _env("LMSTUDIO_BASE_URL", "http://localhost:1234/v1"),
         "api_format": "openai-chat",
-        "requires_key": True,
-        "model_filter": r"embed|aqa|imagen|veo|tts",
-    },
-    "groq": {
-        "name": "Groq",
-        "base_url": "https://api.groq.com/openai/v1",
-        "api_format": "openai-chat",
-        "requires_key": True,
-        "model_filter": r"whisper|tts|guard|orpheus",
-    },
-    "openrouter": {
-        "name": "OpenRouter",
-        "base_url": "https://openrouter.ai/api/v1",
-        "api_format": "openai-chat",
-        "requires_key": True,
-        "headers": lambda: {
-            "HTTP-Referer": os.getenv("SITE_URL", "http://localhost:8080"),
-            "X-Title": os.getenv("SITE_NAME", "BookMind"),
-        },
-    },
-    "openai": {
-        "name": "OpenAI",
-        "base_url": "https://api.openai.com/v1",
-        "api_format": "openai-chat",
-        "requires_key": True,
-    },
-    "anthropic": {
-        "name": "Anthropic (Claude)",
-        "base_url": "https://api.anthropic.com",
-        "api_format": "anthropic-messages",
-        "requires_key": True,
+        "requires_key": False,
+        "local": True,
     },
 }
 
@@ -222,6 +197,11 @@ class ProviderRegistry:
                     enabled=1,
                     builtin=1,
                 )
+            # ค่ายที่เคยมากับระบบแต่ถูกถอดออกจาก PRESETS ต้องไม่ค้างเป็นแถวเปล่า:
+            # แถวเดิมมี base_url ว่าง (seed เก็บแค่ชื่อ) — ถ้าไม่ลบจะกลายเป็น provider ที่กดใช้ไม่ได้
+            for row in self.db.list_provider_rows():
+                if row.get("builtin") and row["id"] not in PRESETS:
+                    self.db.delete_provider_row(row["id"])
             self._seeded = True
 
     # ── read ──

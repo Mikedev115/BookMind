@@ -148,7 +148,7 @@ class LLMManager:
             p = self.registry.get(_pid(provider))
             if p is None:
                 return []
-            local = bool(p.preset.get("client"))
+            local = bool(p.preset.get("client") or p.preset.get("local"))
             if p.available and (local or self.registry.models_stale(p)):
                 try:
                     self.refresh_models(p.id)

@@ -32,7 +32,7 @@ graph TD
 
 | ช่อง | ตั้งที่ | หมายเหตุ |
 |---|---|---|
-| **LLM** (ตัวตอบ) | หน้า `/providers` + Settings → ตัวตอบ | หลายเจ้า: llama.cpp, Ollama, OpenAI, Anthropic, Gemini, Groq, OpenRouter และ endpoint เองที่รับ OpenAI/Anthropic API |
+| **LLM** (ตัวตอบ) | หน้า `/providers` + Settings → ตัวตอบ | ค่าเริ่มต้น 3 เจ้า local ที่ไม่ต้องใช้คีย์: llama.cpp, Ollama, LM Studio — ค่ายภายนอก (OpenAI, Anthropic, Gemini, Groq, OpenRouter หรือ endpoint อื่นที่รับ OpenAI/Anthropic API) เพิ่มเองที่ `/providers` |
 | **Embedding** | Settings → โมเดล RAG หรือ `EMBEDDING_MODEL` | ค่าเริ่มต้น `Qwen/Qwen3-Embedding-0.6B` · เปลี่ยนแล้วต้อง rebuild index (ระบบเตือนชัดเจน ไม่พังเงียบ) |
 | **Reranker** | `RERANKER_MODEL` | ค่าเริ่มต้น `Qwen/Qwen3-Reranker-0.6B` |
 | **BM25** (ตัวค้นคำ) | `keyword_retriever`, `bm25_variant`, `bm25_k1`, `bm25_b`, `keyword_tokenizer` | tokenizer ภาษาไทยเสียบเปลี่ยนได้ (`thai-newmm` / `char-ngram` / `simple`) |
