@@ -33,10 +33,17 @@ def rag_models():
     emb, emb_src = config.resolve_managed_with_source("MODEL_EMBEDDING")
     rer, rer_src = config.resolve_managed_with_source("MODEL_RERANKER")
     dev, dev_src = config.resolve_managed_with_source("RAG_DEVICE")
+    parser, parser_src = config.resolve_managed_with_source("PDF_PARSER")
+    ocr_engine, ocr_src = config.resolve_managed_with_source("OCR_ENGINE")
+    from core.ingest import available_ocrs, available_parsers
     index = _index_info()
     installed = [{k: v for k, v in m.items() if k != "path"} for m in scan_local_models()]   # no filesystem paths over the network
     have = {m["id"] for m in installed}
     return {
+        "parsers": available_parsers(),
+        "ocrs": available_ocrs(),
+        "parser_in_use": {"parser": parser, "source": parser_src},
+        "ocr_in_use": {"engine": ocr_engine, "source": ocr_src},
         "embedding": {"model": emb, "source": emb_src, "installed": emb in have or os.path.exists(emb)},
         "reranker": {"model": rer, "source": rer_src, "installed": rer in have or os.path.exists(rer)},
         "device": {"value": dev, "source": dev_src},

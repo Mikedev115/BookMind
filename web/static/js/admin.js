@@ -6,6 +6,7 @@ import { confirmDialog } from './confirm.js?v=1';
 let allDocuments = [];
 let currentPage = 1;
 const pageSize = 10;
+let parseOptions = { parsers: [] };      // filled from /api/rag-models: only what is installed here
 
 const $ = (id) => document.getElementById(id);
 
@@ -21,6 +22,33 @@ async function loadDocuments() {
         console.error('Failed to load documents:', err);
         toast('โหลดรายการเอกสารไม่สำเร็จ', 'bad');
     }
+}
+
+async function loadParseOptions() {
+    try {
+        const response = await fetch('/api/rag-models');
+        const data = await response.json();
+        parseOptions = { parsers: (data.parsers || []).filter((p) => p.available).map((p) => p.name) };
+    } catch (err) {
+        parseOptions = { parsers: [] };
+    }
+}
+
+function parseCell(doc) {
+    const parser = doc.parser || '';
+    const ocr = doc.ocr && doc.ocr !== 'null' ? ` + ${doc.ocr}` : '';
+    const label = parser ? `${esc(parser)}${esc(ocr)}` : '<span class="parse-none">—</span>';
+    if (doc.status !== 'COMPLETED') return label;
+    // the select is "what to use next" and starts at the configured reader; the chip above is
+    // "what read this file". Selecting the current parser here would show the last run again and
+    // hide that choosing nothing is the normal case.
+    const options = ['', ...parseOptions.parsers].map((name) =>
+        `<option value="${esc(name)}">${name ? esc(name) : 'ตามค่าตั้ง'}</option>`).join('');
+    return `<div class="parse-cell">
+            <span class="pill" title="ตัวอ่านที่ใช้กับไฟล์นี้">${label}</span>
+            <select class="input parse-select" data-role="parser" aria-label="ตัวอ่านเมื่ออ่านใหม่: ${esc(doc.filename)}">${options}</select>
+            <button type="button" class="icon-btn" data-act="reparse" title="อ่านใหม่" aria-label="อ่านใหม่: ${esc(doc.filename)}">${icon('refresh')}</button>
+        </div>`;
 }
 
 function statusPill(status) {
@@ -46,6 +74,7 @@ function renderTable() {
             <td data-label="ชื่อไฟล์"><span class="cell-file">${icon('file-text')}<span>${esc(doc.filename)}</span></span></td>
             <td data-label="ชื่อหนังสือ">${esc(doc.book_title || '-')}</td>
             <td data-label="หมวดหมู่"><span class="pill">${esc(doc.category || 'General')}</span></td>
+            <td data-label="อ่านด้วย">${parseCell(doc)}</td>
             <td data-label="สถานะ">${statusPill(doc.status)}</td>
             <td data-label="ชิ้นส่วน" class="num">${Number(doc.total_chunks) || 0}</td>
             <td class="actions">
@@ -89,8 +118,32 @@ $('docTableBody').addEventListener('click', (e) => {
     if (!btn) return;
     const id = btn.closest('tr').dataset.id;
     if (btn.dataset.act === 'retry') retryDoc(id, btn);
+    else if (btn.dataset.act === 'reparse') reparseDoc(id, btn);
     else if (btn.dataset.act === 'delete') deleteDoc(id);
 });
+
+async function reparseDoc(id, btn) {
+    const select = btn.closest('td').querySelector('select[data-role="parser"]');
+    const parser = select ? select.value : '';
+    const label = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = icon('loader', 'spin');
+    try {
+        const response = await fetch(`/api/documents/${id}/reparse`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ parser: parser || null }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.success) toast(result.message, 'ok');
+        else toast('อ่านใหม่ไม่สำเร็จ: ' + (result.message || response.status), 'bad');
+    } catch (err) {
+        toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้', 'bad');
+    }
+    btn.disabled = false;
+    btn.innerHTML = label;
+    loadDocuments();
+}
 
 async function retryDoc(id, btn) {
     btn.disabled = true;
@@ -182,4 +235,4 @@ setInterval(() => {
     if (document.querySelector('.status-processing')) loadDocuments();
 }, 3000);
 
-loadDocuments();
+loadParseOptions().then(loadDocuments);

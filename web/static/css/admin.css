@@ -26,6 +26,9 @@
 .admin-table tbody tr:hover { background: var(--hover); }
 .admin-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .admin-table .actions { text-align: right; white-space: nowrap; }
+.parse-cell { display: flex; align-items: center; gap: 6px; row-gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+.parse-select { width: auto; min-width: 7rem; padding: 2px 8px; font-size: var(--fs-xs); }
+.parse-none { color: var(--text-3); }
 .cell-file { display: inline-flex; align-items: center; gap: 8px; }
 .cell-file .ic { color: var(--text-3); }
 .icon-danger:hover { color: var(--danger); }

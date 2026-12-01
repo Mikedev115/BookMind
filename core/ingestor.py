@@ -32,16 +32,21 @@ class Ingestor:
         if fn:
             await asyncio.to_thread(fn)
 
-    async def process_document(self, doc_id, filepath, book_title=None, category=None):
+    async def process_document(self, doc_id, filepath, book_title=None, category=None,
+                               parser=None, ocr=None):
         """
         Background task to process a document and update the index.
+
+        parser/ocr override the configured reader for THIS document only (used by re-parse);
+        what actually read the file is stored on the documents row afterwards.
         """
         try:
             db.update_status(doc_id, "PROCESSING")
             print(f"[ingest] start document {doc_id} ({filepath})")
 
             # Blocking CPU/GPU work runs in a thread so the event loop stays free
-            chunks = await asyncio.to_thread(self.creator.process_single_file, filepath, book_title, category)
+            chunks = await asyncio.to_thread(self.creator.process_single_file, filepath, book_title,
+                                             category, parser, ocr)
             if not chunks:
                 raise ValueError("ไม่สามารถแยกข้อมูลจากไฟล์ได้ หรือไฟล์ว่างเปล่า")
 
@@ -58,6 +63,10 @@ class Ingestor:
                 print(f"[ingest] document {doc_id} was deleted during processing; chunks removed")
             else:
                 db.update_status(doc_id, "COMPLETED", total_chunks=len(chunks))
+                info = (self.creator.parse_provenance or {}).get(str(title)) or {}
+                if info:
+                    db.update_parse_info(doc_id, info.get("parser"), info.get("ocr"),
+                                         info.get("parser_version"))
                 print(f"[ingest] document {doc_id} done ({len(chunks)} chunks)")
 
             await self._reload()

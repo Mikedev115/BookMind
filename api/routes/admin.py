@@ -4,10 +4,12 @@ Admin Routes — Endpoints for Document Management.
 import asyncio
 import os
 import shutil
-from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks, Body
 from fastapi.responses import JSONResponse
 from core import library
 from core.database import db
+from core.ingest import available_parsers
+from core.ingest import cache as parse_cache
 from core.ingestor import Ingestor
 from services.chat_service import chat_service
 
@@ -107,6 +109,46 @@ async def retry_upload(doc_id: int, background_tasks: BackgroundTasks):
         doc['category']
     )
     return {"success": True, "message": "กำลังเริ่มประมวลผลใหม่"}
+
+@router.post("/documents/{doc_id}/reparse")
+async def reparse_document(doc_id: int, background_tasks: BackgroundTasks, payload: dict = Body(default=None)):
+    """Read one document again — optionally with another parser — without touching the other documents.
+
+    The document's cached parse is dropped first, so choosing the same parser after a bad run
+    actually re-reads the file instead of serving the cached result.
+    """
+    doc = db.get_document(doc_id)
+    if not doc:
+        return JSONResponse(status_code=404, content={"success": False, "message": "ไม่พบเอกสาร"})
+
+    parser = str((payload or {}).get("parser") or "").strip().lower() or None
+    ocr = str((payload or {}).get("ocr") or "").strip().lower() or None
+    if parser:
+        known = {entry["name"] for entry in available_parsers() if entry.get("available")}
+        if parser not in known:
+            return JSONResponse(status_code=400, content={
+                "success": False,
+                "message": f"ไม่รู้จัก parser '{parser}' หรือยังไม่ได้ติดตั้ง (ที่มี: {', '.join(sorted(known)) or '-'})"})
+
+    upload_dir = library.upload_dir()
+    file_path = os.path.join(upload_dir, doc["filename"] or "")
+    if not library.is_inside(upload_dir, file_path) or not os.path.isfile(file_path):
+        return JSONResponse(status_code=404, content={"success": False, "message": "ไม่พบไฟล์ต้นฉบับบน Server"})
+
+    removed = 0
+    try:
+        removed = parse_cache.clear(parse_cache.file_sha256(file_path))
+    except OSError as e:
+        print(f"[admin] could not hash {file_path} for the parse cache: {e}")
+
+    ingestor = get_ingestor()
+    await asyncio.to_thread(ingestor.creator.remove_document, doc_id)
+    background_tasks.add_task(ingestor.process_document, doc_id, file_path, doc["book_title"],
+                              doc["category"], parser, ocr)
+    note = f" (ล้าง cache {removed} รายการ)" if removed else ""
+    return {"success": True, "message": f"เริ่มอ่าน '{doc['filename']}' ใหม่แล้ว — ดูสถานะในตาราง{note}",
+            "cache_entries_removed": removed, "parser": parser, "ocr": ocr}
+
 
 @router.delete("/documents/{doc_id}")
 async def delete_document(doc_id: int):

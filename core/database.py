@@ -60,6 +60,11 @@ class Database:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            # parse provenance, added after the table existed: SQLite has no ADD COLUMN IF NOT EXISTS
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(documents)")}
+            for column in ("parser", "parser_version", "ocr", "parsed_at"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE documents ADD COLUMN {column} TEXT")
             
             # ── [LLM providers] table (owned by core/llm/registry.py) ──
             conn.execute("""
@@ -156,6 +161,13 @@ class Database:
                     (status, error_message, doc_id)
                 )
             conn.commit()
+
+    def update_parse_info(self, doc_id, parser=None, ocr=None, parser_version=None, parsed_at=None):
+        with self.get_connection() as conn:
+            conn.execute(
+                "UPDATE documents SET parser = ?, parser_version = ?, ocr = ?, parsed_at = ? WHERE id = ?",
+                (parser, parser_version, ocr, parsed_at or datetime.now().isoformat(timespec="seconds"), doc_id),
+            )
 
     def delete_document(self, doc_id):
         with self.get_connection() as conn:
