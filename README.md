@@ -36,8 +36,12 @@ graph TD
 | **Embedding** | Settings → โมเดล RAG หรือ `EMBEDDING_MODEL` | ค่าเริ่มต้น `Qwen/Qwen3-Embedding-0.6B` · เปลี่ยนแล้วต้อง rebuild index (ระบบเตือนชัดเจน ไม่พังเงียบ) |
 | **Reranker** | `RERANKER_MODEL` | ค่าเริ่มต้น `Qwen/Qwen3-Reranker-0.6B` |
 | **BM25** (ตัวค้นคำ) | `keyword_retriever`, `bm25_variant`, `bm25_k1`, `bm25_b`, `keyword_tokenizer` | tokenizer ภาษาไทยเสียบเปลี่ยนได้ (`thai-newmm` / `char-ngram` / `simple`) |
+| **ตัวอ่าน PDF** | `PDF_PARSER` (`pymupdf` / `docling` / `auto`) | ค่าเริ่มต้น `pymupdf` · `docling` ให้หัวข้อ/ตาราง/reading order ครบ (ติดตั้งเพิ่ม `pip install docling`) · ถ้าไม่ติดตั้งจะตกกลับ `pymupdf` พร้อมคำเตือน ไม่พัง |
+| **OCR** | `OCR_ENGINE` (`none` / `typhoon` / `tesseract`) | ใช้เฉพาะหน้าที่มีข้อความน้อยมาก (ไฟล์สแกน) · `typhoon` คุยกับเซิร์ฟเวอร์ OpenAI-compatible ผ่าน `TYPHOON_OCR_BASE_URL` โมเดลไม่โหลดในโปรเซสนี้ |
 
 เครื่อง VRAM 8 GB ใช้ Embedding/Reranker ขนาด 0.6B ได้สบาย; มี GPU ใหญ่กว่าก็เปลี่ยนเป็น 4B/8B โดยแก้แค่ชื่อโมเดล
+
+ผลการอ่านไฟล์ถูก cache ต่อ (เนื้อไฟล์ + parser + ocr + เวอร์ชัน) ที่ `storage/parse_cache/` — สลับตัวอ่านหรือโมเดล OCR แล้วไม่ต้อง embed ใหม่ทั้งคลัง แค่ re-index เอกสารที่ต้องการ (`core/ingest/`, รายละเอียดใน `eval/README.md`)
 
 ---
 
@@ -82,15 +86,19 @@ python web_server.py           # http://localhost:8081
 
 | tool | ทำอะไร |
 |---|---|
-| `search_books` | ค้นคลัง (keyword + semantic + rerank) คืน passage พร้อมเลข `[n]` |
+| `search_books` | ค้นคลัง (keyword + semantic + rerank) คืน passage พร้อมเลข `[n]` · กรองด้วย `doc` (ชื่อเล่ม) หรือ `category` ได้ |
 | `read_book` | อ่าน passage รอบ ๆ ผลที่เจอ |
-| `list_books` | รายชื่อเอกสารในคลัง |
+| `list_books` | รายชื่อเอกสารในคลัง (มี doc id ให้ส่งต่อ) |
+| `book_outline` | สารบัญของเล่ม: ชื่อบท · หน้า · section id |
+| `read_section` | อ่านทีละตอนตาม section id (~6 passage ต่อครั้ง) |
 | `web_search` | ค้นเว็บ (`ddgs`, หลาย backend, กรองโดเมน, กัน rate limit) — เปิดด้วยปุ่มเว็บ |
 | `web_fetch` | อ่านหน้าเว็บเป็น markdown + `find`, กัน SSRF — เปิดด้วยปุ่มเว็บ |
 | `read_attachment` | อ่านไฟล์ที่แนบในแชต |
 | `read_output` | อ่านต่อผลลัพธ์ tool ที่ยาวเกินจนถูกบันทึกลงไฟล์ (ส่ง `id` จากหมายเหตุท้ายผล + `offset`) |
 
 Loop ไม่จำกัดรอบ (ตั้งเพดานได้ใน Settings → Agent) และมีกลไกกันวนซ้ำ/เว็บล่ม/ผลลัพธ์ล้น — รายละเอียดใน [docs/agent_loop.md](docs/agent_loop.md)
+
+`book_outline` + `read_section` ทำงานได้เพราะตอนสร้าง index แต่ละ chunk จำได้ว่าอยู่ section ไหน (จาก heading ของ parser หรือ bookmark ของ PDF) — เอกสารที่ index ไว้ก่อนรุ่นนี้ยังค้นได้ปกติ แต่ `book_outline` จะว่างจนกว่าจะ re-index
 
 ---
 
@@ -118,7 +126,8 @@ tests/            pytest (ไม่ต้องใช้โมเดลหรื
 ## ทดสอบ
 
 ```bash
-.venv/bin/python -m pytest tests -q
+.venv/bin/python -m pytest tests -q          # เทสต์ระบบ (ไม่โหลดโมเดล)
+.venv/bin/python scripts/eval_retrieval.py   # วัดคุณภาพ retrieval ด้วย eval/golden.jsonl (ต้องมี index ก่อน)
 ```
 
 ## เพิ่มผู้ให้บริการ LLM / โมเดลใหม่
