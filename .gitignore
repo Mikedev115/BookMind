@@ -31,3 +31,7 @@ Thumbs.db
 *.log
 .env
 .env.bak*
+
+# Tool output (screenshots and session artifacts from the local assistant)
+code/
+.aetox/
