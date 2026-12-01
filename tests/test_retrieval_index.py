@@ -56,6 +56,8 @@ class FakeReranker:
         return [len(q & set(d.lower().split())) / max(len(q), 1) for d in documents]
 
 
+# built-in adapters register on first use; force that now so the fakes are the newest (and win)
+registry.available("embedder")
 registry.register_embedder("fake", FakeEmbedder, matches=lambda n: n.startswith("fake-embed"))
 registry.register_reranker("fake", FakeReranker, matches=lambda n: n.startswith("fake-rerank"))
 
