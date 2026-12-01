@@ -6,12 +6,13 @@ import pickle
 import re
 import threading
 import unicodedata
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import faiss
 import numpy as np
 import config
 from core.document_loader import DocumentLoader
+from core.ingest import parse as parse_file, to_markdown, to_plain_text
 from core.retrieval.index_meta import (
     ChunkDocs, IndexMismatchError, IndexPaths, atomic_write, build_meta, check_embedding_compat, read_docs, read_meta,
     write_meta, write_docs,
@@ -169,6 +170,125 @@ class TextChunker:
             emit()
         return chunks
 
+    # ── structure-aware chunking ────────────────
+    @staticmethod
+    def _split_table(text: str, limit: int) -> List[str]:
+        """A table becomes whole chunks; rows are never cut in half."""
+        lines = [line for line in text.splitlines() if line.strip()]
+        if not lines:
+            return []
+        if len(text) <= limit:
+            return [text]
+        out, current, size = [], [], 0
+        for line in lines:
+            if current and size + len(line) + 1 > limit:
+                out.append("\n".join(current))
+                current, size = [], 0
+            current.append(line)
+            size += len(line) + 1
+        if current:
+            out.append("\n".join(current))
+        return out
+
+    def chunk_blocks(self, blocks, metadata_prefix=""):
+        """Chunk a parsed document, keeping the section each chunk belongs to.
+
+        Returns [(chunk_text, {"heading_path", "section_id", "page_from", "page_to"})].
+        Packing follows chunk(): a heading starts a new chunk once the current one is a third
+        full (and carries no overlap), overlap is whole trailing units, and a table is never
+        split across chunks — a table alone makes its own chunk.
+        """
+        limit, overlap = self.chunk_size, min(self.chunk_overlap, self.chunk_size // 2)
+        out: List[Tuple[str, Dict[str, Any]]] = []
+        buf: List[Tuple[str, str]] = []
+        size = 0
+        pages: List[int] = []
+        stack: List[Tuple[int, str]] = []       # [(level, text)] of the open sections
+        section = 0
+        chunk_section, chunk_path = 0, ""
+
+        def path_now() -> str:
+            return " > ".join(text for _level, text in stack)
+
+        def emit(carry: bool = True):
+            nonlocal buf, size, pages
+            if not buf:
+                return
+            body = self._render(buf)
+            text = f"{metadata_prefix}\n{body}".strip() if metadata_prefix else body
+            out.append((text, {"heading_path": chunk_path, "section_id": chunk_section,
+                               "page_from": min(pages) if pages else None,
+                               "page_to": max(pages) if pages else None}))
+            kept: List[Tuple[str, str]] = []
+            if carry and overlap > 0:
+                for item in reversed(buf):
+                    if self._len([item] + kept) > overlap:
+                        break
+                    kept = [item] + kept
+                if len(kept) == len(buf):
+                    kept = kept[1:]             # never carry the whole chunk
+            buf, size, pages = kept, self._len(kept), []
+
+        def start():
+            nonlocal chunk_section, chunk_path
+            chunk_section, chunk_path = section, path_now()
+
+        def add(joiner: str, piece: str, page):
+            nonlocal size
+            size += len(piece) + (len(joiner) if buf else 0)
+            buf.append((joiner, piece))
+            if page is not None:
+                pages.append(int(page))
+
+        for block in blocks:
+            text = (block.text or "").strip("\n")
+            if not text.strip():
+                continue
+            page = block.page
+
+            if block.kind == "heading":
+                level = max(1, min(6, int(block.level or 1)))
+                while stack and stack[-1][0] >= level:
+                    stack.pop()
+                stack.append((level, text.strip()))
+                section += 1
+                if buf and size >= limit // 3:
+                    emit(carry=False)
+                if not buf:
+                    start()
+                for k, (joiner, piece) in enumerate(self._split_line(text.strip())):
+                    add("\n" if k == 0 else joiner, piece, page)
+                continue
+
+            if block.kind == "table":
+                if buf:
+                    emit(carry=False)
+                for piece in self._split_table(text, limit):
+                    start()
+                    add("", piece, page)
+                    emit(carry=False)
+                continue
+
+            first_line = True
+            for line in text.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                for k, (joiner, piece) in enumerate(self._split_line(line)):
+                    j = "\n" if k == 0 else joiner     # every source line starts on a new line
+                    if not buf:
+                        start()
+                    add_len = len(piece) + (len(j) if buf else 0)
+                    if buf and size + add_len > limit:
+                        emit(carry=True)
+                        if not buf:
+                            start()
+                    add(j, piece, page)
+                first_line = False
+
+        emit(carry=False)
+        return out
+
 
 class RAGCreator:
     """
@@ -180,13 +300,62 @@ class RAGCreator:
         self._embedder = create_embedder(model_name)
         self.chunker = TextChunker()
         self.paths = IndexPaths(storage_dir or config.STORAGE_DIR, index_name or config.INDEX_NAME)
+        # title -> how that document was read (parser/ocr/version); written into the index meta
+        self.parse_provenance: Dict[str, Dict[str, Any]] = {}
+        # set by process_single_file; consumed by update_index/build_index for the same file
+        self.last_chunk_meta: List[Dict[str, Any]] = []
+        self.last_toc: List[Dict[str, Any]] = []
 
     @property
     def embedder(self):
         return self._embedder
 
-    def process_single_file(self, filepath, book_title=None, category=None):
-        """Processes a file using the DocumentLoader and returns chunk texts."""
+    def parse_document(self, filepath, book_title=None, parser=None, ocr=None):
+        """Read one PDF through the parser slot and remember how it was read.
+
+        The provenance lands in the index meta under the document title, so the admin page and
+        a future re-parse can tell a docling-read book from a PyMuPDF one.
+        """
+        parsed = parse_file(filepath, parser=parser, ocr=ocr)
+        key = self._prov_key(book_title or parsed.title or os.path.basename(filepath))
+        self.parse_provenance[key] = {
+            "parser": parsed.parser, "parser_version": parsed.parser_version, "ocr": parsed.ocr,
+            "sha256": parsed.source.get("sha256", ""), "pages": parsed.pages, "chars": parsed.chars,
+            "text_ratio": round(parsed.text_ratio, 3),
+            "warnings": list(parsed.source.get("warnings") or []),
+        }
+        return parsed
+
+    @staticmethod
+    def _prov_key(title) -> str:
+        return str(title or "")
+
+    def _documents_meta(self, docs: ChunkDocs, existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Provenance of the documents that are in this index (drop rows of deleted documents)."""
+        keys = {self._prov_key(d.get("title")) for d in docs.documents}
+        merged = {k: v for k, v in (existing or {}).items() if k in keys}
+        merged.update({k: v for k, v in self.parse_provenance.items() if k in keys})
+        return merged
+
+    def process_single_file(self, filepath, book_title=None, category=None, parser=None, ocr=None):
+        """Chunk texts for one file. PDFs go through the parser slot (core/ingest); every other
+        format keeps using DocumentLoader. Both end in the same TextChunker."""
+        if os.path.splitext(filepath)[1].lower() == ".pdf":
+            parsed = self.parse_document(filepath, book_title, parser=parser, ocr=ocr)
+            if not parsed.blocks or not "".join(b.text for b in parsed.blocks).strip():
+                self.last_chunk_meta, self.last_toc = [], []
+                return []
+            prefix = f"[{book_title}]" if book_title else ""
+            if category and category not in prefix:
+                prefix = f"[{category}] {prefix}".strip()
+            pairs = self.chunker.chunk_blocks(parsed.blocks, metadata_prefix=prefix)
+            self.last_chunk_meta = self._sections_from_toc([meta for _text, meta in pairs], parsed.toc)
+            self.last_toc = self._resolve_toc(parsed, self.last_chunk_meta)
+            key = self._prov_key(book_title or parsed.title or os.path.basename(filepath))
+            if key in self.parse_provenance:
+                self.parse_provenance[key]["toc"] = self.last_toc
+            return [text for text, _meta in pairs]
+
         loaded_docs = DocumentLoader.load(filepath, book_title)
         all_chunks = []
         for doc in loaded_docs:
@@ -194,7 +363,73 @@ class RAGCreator:
             if category and category not in prefix:
                 prefix = f"[{category}] {prefix}".strip()
             all_chunks.extend(self.chunker.chunk(doc["content"], metadata_prefix=prefix))
+        self.last_chunk_meta = [None] * len(all_chunks)
+        self.last_toc = []
         return all_chunks
+
+    @staticmethod
+    def _sections_from_toc(chunk_meta: List[Dict[str, Any]], toc) -> List[Dict[str, Any]]:
+        """Give sections to a text-only PDF: PyMuPDF hands back bookmarks with page numbers, not
+        heading blocks, so a chunk belongs to the last bookmark whose page it starts on or after.
+
+        Does nothing when the parser already produced heading blocks (docling/markdown).
+        """
+        if not chunk_meta or any((meta or {}).get("section_id") for meta in chunk_meta):
+            return chunk_meta
+        entries = [entry for entry in (toc or []) if entry.get("page")]
+        if not entries:
+            return chunk_meta
+        boundaries = [(int(entry["page"]), index, str(entry.get("title") or "").strip())
+                      for index, entry in enumerate(sorted(entries, key=lambda e: int(e["page"])), start=1)]
+        for meta in chunk_meta:
+            page = (meta or {}).get("page_from")
+            if page is None:
+                continue
+            current = None
+            for start_page, section, title in boundaries:
+                if int(page) >= start_page:
+                    current = (section, title)
+                else:
+                    break
+            if current:
+                meta["section_id"], meta["heading_path"] = current
+        return chunk_meta
+
+    @staticmethod
+    def _resolve_toc(parsed, chunk_meta: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Attach a section id to each outline entry, so an agent can jump from the table of
+        contents straight to the chunks of that section.
+
+        A heading block names its section directly; a PDF bookmark (PyMuPDF) only has a page, so
+        it takes the section of the first chunk starting on or after that page.
+        """
+        by_heading: Dict[str, int] = {}
+        by_page: Dict[int, int] = {}
+        for meta in chunk_meta or []:
+            if not meta:
+                continue
+            path = str(meta.get("heading_path") or "").strip()
+            if path:
+                by_heading.setdefault(path.split(" > ")[-1].strip(), meta.get("section_id"))
+            page = meta.get("page_from")
+            if page is not None:
+                by_page.setdefault(int(page), meta.get("section_id"))
+        pages_sorted = sorted(by_page)
+
+        out: List[Dict[str, Any]] = []
+        for entry in (parsed.toc or [])[:300]:
+            title = str(entry.get("title") or "").strip()
+            if not title:
+                continue
+            section = by_heading.get(title)
+            if section is None and entry.get("page"):
+                for page in pages_sorted:
+                    if page >= int(entry["page"]):
+                        section = by_page[page]
+                        break
+            out.append({"level": int(entry.get("level") or 0), "title": title,
+                        "page": entry.get("page"), "section": section})
+        return out
 
     def create_embeddings(self, docs):
         """Embeddings (float32, normalised) for chunk texts, formatted for the configured model."""
@@ -203,7 +438,7 @@ class RAGCreator:
         return self._embedder.embed_documents(list(docs), batch_size=config.BATCH_SIZE, show_progress=True)
 
     # ── writing ─────────────────────────────────
-    def _write_all(self, index, data, docs, keyword, created_at=None, embedding_meta=None):
+    def _write_all(self, index, data, docs, keyword, created_at=None, embedding_meta=None, documents_meta=None):
         """embedding_meta: describe the vectors with the meta already on disk (remove_document keeps the
         old vectors, so the configured embedder must not overwrite what built them)."""
         p = self.paths
@@ -217,9 +452,11 @@ class RAGCreator:
             else self._embedder.describe()
         meta = build_meta(embedder_desc, index.d, keyword.describe(), len(data),
                           self.chunker.chunk_size, self.chunker.chunk_overlap, created_at)
+        if documents_meta:
+            meta["documents"] = documents_meta
         write_meta(p, meta)  # last: meta present == index complete
 
-    def update_index(self, new_docs, doc_id=None, title=None, category=None):
+    def update_index(self, new_docs, doc_id=None, title=None, category=None, chunk_meta=None):
         """
         Append chunks of ONE document to the index on disk (chunk ids stay stable).
         Raises IndexMismatchError if the existing index was built with another embedding setup.
@@ -229,7 +466,8 @@ class RAGCreator:
         with _WRITE_LOCK:
             p = self.paths
             if not os.path.exists(p.faiss):
-                return self.build_index([(list(new_docs), doc_id, title, category)])
+                return self.build_index([(list(new_docs), doc_id, title, category,
+                                           list(chunk_meta if chunk_meta is not None else self.last_chunk_meta))])
 
             index = faiss.read_index(p.faiss)
             meta = read_meta(p)
@@ -246,7 +484,12 @@ class RAGCreator:
                     f"embedding dimension differs from the index ({embs.shape[1]} vs {index.d}) — rebuild required.")
             index.add(embs)
             data = data + list(new_docs)
-            docs.append(len(new_docs), doc_id, title, category)
+            meta_rows = list(chunk_meta if chunk_meta is not None else self.last_chunk_meta)[:len(new_docs)]
+            docs.append(len(new_docs), doc_id, title, category,
+                        headings=[(m or {}).get("heading_path") for m in meta_rows],
+                        sections=[(m or {}).get("section_id") for m in meta_rows],
+                        pages=[[(m or {}).get("page_from"), (m or {}).get("page_to")] if m else None
+                               for m in meta_rows])
 
             keyword = create_keyword_retriever()
             ok = False
@@ -259,7 +502,8 @@ class RAGCreator:
                 keyword.add(list(new_docs))
             else:
                 keyword.fit(data)
-            self._write_all(index, data, docs, keyword, (meta or {}).get("created_at"))
+            self._write_all(index, data, docs, keyword, (meta or {}).get("created_at"),
+                            documents_meta=self._documents_meta(docs, (meta or {}).get("documents")))
             return True
 
     def remove_document(self, doc_id=None, titles=()):
@@ -313,7 +557,8 @@ class RAGCreator:
                 ok = False
             if not ok:
                 keyword.fit(new_data)
-            self._write_all(new_index, new_data, docs, keyword, meta.get("created_at"), meta.get("embedding"))
+            self._write_all(new_index, new_data, docs, keyword, meta.get("created_at"), meta.get("embedding"),
+                            documents_meta=self._documents_meta(docs, meta.get("documents")))
             return len(removed)
 
     def build_index(self, entries):
@@ -322,10 +567,17 @@ class RAGCreator:
         Overwrites any existing index files for this index name.
         """
         data, docs = [], ChunkDocs()
-        for chunks, doc_id, title, category in entries:
+        for entry in entries:
+            chunks, doc_id, title, category = entry[:4]
+            chunk_meta = entry[4] if len(entry) > 4 else None
             if chunks:
                 data.extend(chunks)
-                docs.append(len(chunks), doc_id, title, category)
+                meta_rows = list(chunk_meta or [])[:len(chunks)]
+                docs.append(len(chunks), doc_id, title, category,
+                            headings=[(m or {}).get("heading_path") for m in meta_rows],
+                            sections=[(m or {}).get("section_id") for m in meta_rows],
+                            pages=[[(m or {}).get("page_from"), (m or {}).get("page_to")] if m else None
+                                   for m in meta_rows])
         if not data:
             return False
         with _WRITE_LOCK:
@@ -334,7 +586,7 @@ class RAGCreator:
             index.add(embs)
             keyword = create_keyword_retriever()
             keyword.fit(data)
-            self._write_all(index, data, docs, keyword)
+            self._write_all(index, data, docs, keyword, documents_meta=self._documents_meta(docs))
         return True
 
     def build_and_save(self, source_path=None, register=False):
@@ -348,6 +600,7 @@ class RAGCreator:
         """
         from core import library
         source_path = source_path or library.upload_dir()
+        self.parse_provenance.clear()          # a full build replaces the whole index
         db = None
         if register:
             from core.database import db
@@ -377,7 +630,7 @@ class RAGCreator:
                     chunks, error = [], str(e)
                 if doc_id is not None:
                     registered.append((doc_id, len(chunks), error))
-                entries.append((chunks, doc_id, title, category))
+                entries.append((chunks, doc_id, title, category, list(self.last_chunk_meta)))
         ok = self.build_index(entries)
         if db is not None:
             for doc_id, n_chunks, error in registered:

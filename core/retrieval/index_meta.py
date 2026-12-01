@@ -78,7 +78,7 @@ def build_meta(embedder_desc: Dict[str, Any], dimension: int, keyword_desc: Dict
         "schema": META_SCHEMA,
         "embedding": {**embedder_desc, "dimension": int(dimension)},
         "keyword": keyword_desc,
-        "chunking": {"chunk_size": chunk_size, "chunk_overlap": chunk_overlap},
+        "chunking": {"chunk_size": chunk_size, "chunk_overlap": chunk_overlap, "structure": True},
         "chunks": int(n_chunks),
         "created_at": created_at or time.time(),
         "updated_at": time.time(),
@@ -118,25 +118,52 @@ def check_embedding_compat(meta: Optional[Dict[str, Any]], embedder_desc: Dict[s
 
 # ── chunk -> document mapping ─────────────────
 class ChunkDocs:
-    """documents: [{'doc_id','title','category'}]; chunk_doc[i] = index into documents for chunk i."""
+    """documents: [{'doc_id','title','category'}]; chunk_doc[i] = index into documents for chunk i.
 
-    def __init__(self, documents: Optional[List[Dict[str, Any]]] = None, chunk_doc: Optional[List[int]] = None):
+    headings/sections/pages are one entry per chunk and may be missing (an index built before
+    structure-aware chunking, or a source with no headings) — every reader treats None as "unknown".
+    """
+
+    def __init__(self, documents: Optional[List[Dict[str, Any]]] = None, chunk_doc: Optional[List[int]] = None,
+                 headings: Optional[List[Any]] = None, sections: Optional[List[Any]] = None,
+                 pages: Optional[List[Any]] = None):
         self.documents: List[Dict[str, Any]] = documents or []
         self.chunk_doc: List[int] = chunk_doc or []
+        self.headings: List[Any] = headings or []
+        self.sections: List[Any] = sections or []
+        self.pages: List[Any] = pages or []
         self._chunks_of: Optional[Dict[int, List[int]]] = None
+        self._align()
+
+    @staticmethod
+    def _fit(items: Optional[List[Any]], n: int) -> List[Any]:
+        items = list(items or [])
+        return items + [None] * (n - len(items)) if len(items) < n else items[:n]
+
+    def _align(self):
+        n = len(self.chunk_doc)
+        self.headings, self.sections, self.pages = (self._fit(self.headings, n),
+                                                    self._fit(self.sections, n),
+                                                    self._fit(self.pages, n))
 
     def __len__(self):
         return len(self.chunk_doc)
 
-    def append(self, n_chunks: int, doc_id=None, title: str = "", category: Optional[str] = None):
+    def append(self, n_chunks: int, doc_id=None, title: str = "", category: Optional[str] = None,
+               headings: Optional[List[Any]] = None, sections: Optional[List[Any]] = None,
+               pages: Optional[List[Any]] = None):
         self.documents.append({"doc_id": doc_id, "title": title or "", "category": category})
         self.chunk_doc.extend([len(self.documents) - 1] * n_chunks)
+        self.headings.extend(self._fit(headings, n_chunks))
+        self.sections.extend(self._fit(sections, n_chunks))
+        self.pages.extend(self._fit(pages, n_chunks))
         self._chunks_of = None
 
     def pad_to(self, n_chunks: int):
         """Index and map must have equal length; legacy/unknown chunks go to an 'unknown' document."""
         if len(self.chunk_doc) < n_chunks:
             self.append(n_chunks - len(self.chunk_doc), None, "", None)
+        self._align()
 
     def remove(self, doc_id: Optional[int] = None, titles=()) -> List[int]:
         """
@@ -151,6 +178,10 @@ class ChunkDocs:
         if not targets:
             return []
         removed = [cid for cid, d in enumerate(self.chunk_doc) if d in targets]
+        gone = set(removed)
+        self.headings = [v for i, v in enumerate(self.headings) if i not in gone]
+        self.sections = [v for i, v in enumerate(self.sections) if i not in gone]
+        self.pages = [v for i, v in enumerate(self.pages) if i not in gone]
         remap, kept_docs = {}, []
         for i, d in enumerate(self.documents):
             if i not in targets:
@@ -174,6 +205,31 @@ class ChunkDocs:
             return {"doc_id": None, "title": "", "category": None}
         return self.documents[self.chunk_doc[chunk_id]]
 
+    def document_index(self, doc_id=None, title=None) -> Optional[int]:
+        """Index into documents for a doc id or a title substring (what the agent typed)."""
+        folded = str(title or "").strip().casefold()
+        for i, doc in enumerate(self.documents):
+            if doc_id is not None and doc.get("doc_id") == doc_id:
+                return i
+            if folded and folded in str(doc.get("title") or "").casefold():
+                return i
+        return None
+
+    def heading(self, chunk_id: int) -> Optional[str]:
+        return self.headings[chunk_id] if 0 <= chunk_id < len(self.headings) else None
+
+    def section(self, chunk_id: int) -> Optional[int]:
+        return self.sections[chunk_id] if 0 <= chunk_id < len(self.sections) else None
+
+    def page_range(self, chunk_id: int) -> Optional[List[Any]]:
+        return self.pages[chunk_id] if 0 <= chunk_id < len(self.pages) else None
+
+    def chunk_ids(self, doc_index: int) -> List[int]:
+        return list(self._index().get(doc_index, []))
+
+    def chunks_of_section(self, doc_index: int, section_id: int) -> List[int]:
+        return [cid for cid in self.chunk_ids(doc_index) if self.section(cid) == section_id]
+
     def neighbor_ids(self, chunk_id: int, before: int = 1, after: int = 1) -> List[int]:
         """Chunk ids around chunk_id (inclusive) within the SAME document, in order."""
         if not 0 <= chunk_id < len(self.chunk_doc):
@@ -191,11 +247,14 @@ class ChunkDocs:
         return out
 
     def to_json(self) -> Dict[str, Any]:
-        return {"documents": self.documents, "chunk_doc": self.chunk_doc}
+        return {"documents": self.documents, "chunk_doc": self.chunk_doc,
+                "headings": self.headings, "sections": self.sections, "pages": self.pages}
 
     @classmethod
     def from_json(cls, obj: Dict[str, Any]) -> "ChunkDocs":
-        return cls(list(obj.get("documents", [])), list(obj.get("chunk_doc", [])))
+        return cls(list(obj.get("documents", [])), list(obj.get("chunk_doc", [])),
+                   list(obj.get("headings") or []), list(obj.get("sections") or []),
+                   list(obj.get("pages") or []))
 
 
 def read_docs(paths: IndexPaths) -> ChunkDocs:

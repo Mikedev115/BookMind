@@ -47,3 +47,18 @@ def hybrid_merge(dense_scores: Dict[int, float], keyword_scores: Dict[int, float
     dense_n, kw_n = normalize_scores(dense_scores), normalize_scores(keyword_scores)
     w_d, w_k = config.HYBRID_DENSE_WEIGHT, config.HYBRID_BM25_WEIGHT
     return {i: w_d * dense_n.get(i, 0.0) + w_k * kw_n.get(i, 0.0) for i in set(dense_n) | set(kw_n)}
+
+
+def hybrid_merge_rrf(dense_scores: Dict[int, float], keyword_scores: Dict[int, float],
+                     k: int = 60) -> Dict[int, float]:
+    """Reciprocal rank fusion: sum of 1/(k + rank), rank starting at 1.
+
+    Only the ORDER of each list matters, so a cosine score and a BM25 score add up without
+    pretending their scales are comparable (which is what min-max weighting does).
+    """
+    k = max(1, int(k or 60))
+    out: Dict[int, float] = {}
+    for scores in (dense_scores, keyword_scores):
+        for rank, chunk_id in enumerate(sorted(scores, key=scores.get, reverse=True)[:1000], start=1):
+            out[chunk_id] = out.get(chunk_id, 0.0) + 1.0 / (k + rank)
+    return out

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import config
-from core.retrieval.base_search import DenseSearcher, hybrid_merge
+from core.retrieval.base_search import DenseSearcher, hybrid_merge, hybrid_merge_rrf
 from core.retrieval.index_meta import (
     ChunkDocs, IndexPaths, atomic_write, check_embedding_compat, read_docs, read_meta, write_meta,
 )
@@ -108,6 +108,9 @@ class RetrievalPipeline:
             docs = read_docs(paths)
             docs.pad_to(len(data))
 
+            if not ((meta or {}).get("chunking") or {}).get("structure"):
+                log.info("index has no section metadata (built before structure-aware chunking); "
+                         "book_outline falls back to chunk headings — re-index to fill it")
             keyword = self._load_keyword(paths, data, meta)
             self._state = _State(dense, data, docs, keyword, meta)
             log.info("Index ready: %d chunks, embedding=%s, keyword=%s",
@@ -158,42 +161,106 @@ class RetrievalPipeline:
         return self._state
 
     # ── search ──────────────────────────────────
-    def _search_ids(self, query: str, top_k: int) -> List[Tuple[int, float]]:
+    def _allowed_documents(self, st, doc_ids=None, titles=None, categories=None):
+        """Indexes into st.docs.documents that pass the filter; None when no filter was asked."""
+        if not (doc_ids or titles or categories):
+            return None
+        wanted_titles = [str(t).casefold() for t in (titles or []) if str(t).strip()]
+        wanted_cats = [str(c).casefold() for c in (categories or []) if str(c).strip()]
+        allowed = set()
+        for index, doc in enumerate(st.docs.documents):
+            if doc_ids and doc.get("doc_id") in doc_ids:
+                allowed.add(index)
+                continue
+            title = str(doc.get("title") or "").casefold()
+            if wanted_titles and any(needle in title for needle in wanted_titles):
+                allowed.add(index)
+                continue
+            category = str(doc.get("category") or "").casefold()
+            if wanted_cats and any(c == category or c in category for c in wanted_cats):
+                allowed.add(index)
+        return allowed
+
+    @staticmethod
+    def _diversify(st, pairs: List[Tuple[int, float]], top_k: int) -> List[Tuple[int, float]]:
+        """Cap how many chunks one document may contribute (DIVERSITY_MAX_PER_DOC, 0 = off).
+        Comparative questions otherwise come back as ten chunks of the same book."""
+        cap = int(config.DIVERSITY_MAX_PER_DOC or 0)
+        if cap <= 0 or not pairs:
+            return pairs[:top_k]
+        if len({st.docs.chunk_doc[chunk_id] for chunk_id, _score in pairs}) <= 1:
+            return pairs[:top_k]          # one document in play: a per-document cap would just cut it
+        kept, per_doc = [], {}
+        for chunk_id, score in pairs:
+            doc = st.docs.chunk_doc[chunk_id]
+            if per_doc.get(doc, 0) < cap:
+                per_doc[doc] = per_doc.get(doc, 0) + 1
+                kept.append((chunk_id, score))
+        return kept[:top_k]
+
+    def _search_ids(self, query: str, top_k: int, doc_ids=None, titles=None,
+                    categories=None) -> List[Tuple[int, float]]:
         st = self._ensure_loaded()
         with self._lock:
-            dense = st.dense.search(self._embedder, query, top_k)
-            kw = st.keyword.search(query, top_k)
-            merged = hybrid_merge(dense, kw)
+            allowed = self._allowed_documents(st, doc_ids, titles, categories)
+            fetch = top_k * 5 if allowed is not None else top_k
+            dense = st.dense.search(self._embedder, query, fetch)
+            kw = st.keyword.search(query, fetch)
+            if allowed is not None:
+                dense = {i: s for i, s in dense.items() if st.docs.chunk_doc[i] in allowed}
+                kw = {i: s for i, s in kw.items() if st.docs.chunk_doc[i] in allowed}
+            merge = str(config.HYBRID_MERGE or "weighted").lower()
+            if merge == "rrf":
+                merged = hybrid_merge_rrf(dense, kw, config.RRF_K)
+            else:
+                if merge != "weighted":
+                    log.warning("unknown hybrid_merge %r; using weighted", merge)
+                merged = hybrid_merge(dense, kw)
             ranked = sorted(merged, key=merged.get, reverse=True)[:top_k]
             if not ranked:
                 return []
-            need, gap = should_rerank(merged)
+            mode = str(config.RERANK_MODE or "auto").lower()
+            if mode not in ("auto", "always", "never"):
+                log.warning("unknown rerank_mode %r; using auto", mode)
+                mode = "auto"
+            need = mode == "always"
+            if mode == "auto":
+                need, gap = should_rerank(merged)
+                log.info("%s rerank (gap=%.3f, threshold %s)", "rerank" if need else "skip",
+                         gap, config.RERANK_SCORE_GAP)
             if need:
-                log.info("rerank (gap=%.3f <= %s)", gap, config.RERANK_SCORE_GAP)
                 scores = self._reranker.score(query, [st.data[i] for i in ranked])
                 pairs = sorted(zip(ranked, scores), key=lambda x: x[1], reverse=True)
+                keep = [(i, float(s)) for i, s in pairs if s >= config.RELEVANCE_THRESHOLD]
             else:
-                log.info("skip rerank (gap=%.3f > %s)", gap, config.RERANK_SCORE_GAP)
-                pairs = [(i, merged[i]) for i in ranked]
-        thr = config.RELEVANCE_THRESHOLD
-        return [(i, float(s)) for i, s in pairs if s >= thr][:top_k]
+                pairs = [(i, float(merged[i])) for i in ranked]
+                if merge == "rrf":
+                    keep = pairs          # rank-fusion scores are not on the threshold's scale
+                else:
+                    keep = [(i, s) for i, s in pairs if s >= config.RELEVANCE_THRESHOLD]
+        return self._diversify(st, keep, top_k)
 
-    def search(self, query: str, top_k: int = None, context_budget: int = None) -> List[Tuple[str, float]]:
+    def search(self, query: str, top_k: int = None, context_budget: int = None, **filters) -> List[Tuple[str, float]]:
         """Legacy shape: [(chunk text, score)]. context_budget is accepted and ignored."""
         top_k = top_k or config.TOP_K_RETRIEVAL
         data = self._ensure_loaded().data
-        return [(data[i], s) for i, s in self._search_ids(query, top_k)]
+        return [(data[i], s) for i, s in self._search_ids(query, top_k, **filters)]
 
-    def search_detailed(self, query: str, top_k: int = None) -> List[Dict[str, Any]]:
+    def search_detailed(self, query: str, top_k: int = None, doc_ids=None, titles=None,
+                        categories=None) -> List[Dict[str, Any]]:
         top_k = top_k or config.TOP_K_RETRIEVAL
-        return [{**self._chunk(i), "score": s} for i, s in self._search_ids(query, top_k)]
+        ids = self._search_ids(query, top_k, doc_ids=doc_ids, titles=titles, categories=categories)
+        return [{**self._chunk(i), "score": s} for i, s in ids]
 
     # ── chunk / document access ─────────────────
     def _chunk(self, chunk_id: int) -> Dict[str, Any]:
         st = self._state
         info = st.docs.info(chunk_id)
+        pages = st.docs.page_range(chunk_id) or [None, None]
         return {"id": chunk_id, "text": st.data[chunk_id], "title": info["title"],
-                "category": info["category"], "doc_id": info["doc_id"]}
+                "category": info["category"], "doc_id": info["doc_id"],
+                "heading": st.docs.heading(chunk_id), "section": st.docs.section(chunk_id),
+                "page_from": pages[0], "page_to": pages[1]}
 
     def get_chunk(self, chunk_id: int) -> Optional[Dict[str, Any]]:
         st = self._ensure_loaded()
@@ -205,3 +272,50 @@ class RetrievalPipeline:
 
     def list_documents(self) -> List[Dict[str, Any]]:
         return self._ensure_loaded().docs.list_documents()
+
+    def resolve_document(self, doc_id=None, title=None) -> Optional[Dict[str, Any]]:
+        st = self._ensure_loaded()
+        index = st.docs.document_index(doc_id, title)
+        if index is None:
+            return None
+        doc = dict(st.docs.documents[index])
+        doc["chunks"] = len(st.docs.chunk_ids(index))
+        return doc
+
+    def outline(self, doc_id=None, title=None) -> List[Dict[str, Any]]:
+        """Table of contents of one document: [{level, title, page, section}].
+
+        Uses the toc recorded at ingest (parser bookmarks/headings, with the section each entry
+        starts); documents indexed before structure-aware chunking fall back to the headings
+        stored on the chunks.
+        """
+        st = self._ensure_loaded()
+        index = st.docs.document_index(doc_id, title)
+        if index is None:
+            return []
+        doc = st.docs.documents[index]
+        stored = ((st.meta or {}).get("documents") or {}).get(doc.get("title") or "") or {}
+        toc = list(stored.get("toc") or [])
+        if toc:
+            return toc
+        out, seen = [], set()
+        for chunk_id in st.docs.chunk_ids(index):
+            section, heading = st.docs.section(chunk_id), st.docs.heading(chunk_id)
+            if section is None or not heading or section in seen:
+                continue
+            seen.add(section)
+            pages = st.docs.page_range(chunk_id) or [None, None]
+            out.append({"level": 0, "title": heading.split(" > ")[-1], "page": pages[0],
+                        "section": section})
+        return out
+
+    def section_chunks(self, doc_id=None, title=None, section_id=None, offset: int = 0,
+                       limit: int = 6) -> List[Dict[str, Any]]:
+        """Read one section of one document, a few chunks at a time."""
+        st = self._ensure_loaded()
+        index = st.docs.document_index(doc_id, title)
+        if index is None or section_id is None:
+            return []
+        ids = st.docs.chunks_of_section(index, int(section_id))
+        start = max(0, int(offset))
+        return [self._chunk(i) for i in ids[start:start + max(1, int(limit))]]
