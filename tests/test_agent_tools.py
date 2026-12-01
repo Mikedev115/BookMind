@@ -29,14 +29,20 @@ class FakeSearcher:
             {"id": 2, "text": "[Atomic Habits] กฎข้อที่สาม", "score": 0.4, "title": "Atomic Habits"},
         ]
 
-    def search_detailed(self, query, top_k=None):
+    def search_detailed(self, query, top_k=None, titles=None, categories=None, doc_ids=None):
+        self.last_filter = {"titles": titles, "categories": categories}
+        if titles and not any(t in "Atomic Habits" for t in titles):
+            return []
+        if categories and "self-help" not in categories:
+            return []
         return self.docs[:1] if "นิสัย" in query else []
 
     def neighbors(self, chunk_id, before=1, after=1):
         return [d for d in self.docs if chunk_id - before <= d["id"] <= chunk_id + after]
 
     def list_documents(self):
-        return [{"title": "Atomic Habits", "category": "self-help", "chunks": 3, "first_id": 0}]
+        return [{"title": "Atomic Habits", "category": "self-help", "chunks": 3, "first_id": 0},
+                {"title": "Deep Work", "category": "productivity", "chunks": 2, "first_id": 3}]
 
 
 def books_ctx(searcher=None):
@@ -263,3 +269,73 @@ def test_runner_builds_transcript_with_history_without_old_citations_and_runs_lo
     assert msgs[0].role == "system" and msgs[-1].content == "ถามใหม่"
     assert msgs[2].role == "assistant" and "[1]" not in msgs[2].content
     assert "Reply in the language the user wrote in" in msgs[0].content
+
+
+# ── filters + outline / section tools ──────────
+class StructuredSearcher(FakeSearcher):
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    def outline(self, doc_id=None, title=None):
+        return [{"level": 1, "title": "บทที่ 1 นิสัย", "page": 3, "section": 1},
+                {"level": 1, "title": "บทที่ 2 ระบบ", "page": 21, "section": 4}]
+
+    def section_chunks(self, doc_id=None, title=None, section_id=None, offset=0, limit=6):
+        rows = [{"id": 100 + i, "text": f"ตอนที่ {section_id} passage {i}", "title": "Atomic Habits",
+                 "heading": "บทที่ 1 นิสัย", "section": section_id, "score": 0.5} for i in range(8)]
+        return rows[offset:offset + limit]
+
+
+def test_search_books_passes_the_document_filter_and_category():
+    from core.agent.tools.books import SearchBooksTool as Tool_
+
+    searcher = StructuredSearcher()
+    ctx = books_ctx(searcher)
+    res = Tool_().run({"query": "นิสัย", "doc": "atomic", "category": "self-help"}, ctx)
+    assert not res.error
+    assert searcher.last_filter == {"titles": ["Atomic Habits"], "categories": ["self-help"]}
+
+
+def test_search_books_names_known_titles_when_the_filter_matches_nothing():
+    from core.agent.tools.books import SearchBooksTool as Tool_
+
+    res = Tool_().run({"query": "นิสัย", "doc": "quantum physics"}, books_ctx())
+    assert res.error and "Atomic Habits" in res.output
+
+
+def test_book_outline_lists_sections():
+    from core.agent.tools.books import BookOutlineTool
+
+    res = BookOutlineTool().run({"doc": "atomic"}, books_ctx(StructuredSearcher()))
+    assert not res.error
+    assert "บทที่ 1 นิสัย" in res.output and "[section=1]" in res.output
+    assert "(page 21)" in res.output
+
+
+def test_book_outline_without_an_outline_says_what_to_do():
+    from core.agent.tools.books import BookOutlineTool
+
+    class NoToc(StructuredSearcher):
+        def outline(self, doc_id=None, title=None):
+            return []
+
+    res = BookOutlineTool().run({"doc": "atomic"}, books_ctx(NoToc()))
+    assert not res.error and "search_books" in res.output
+
+
+def test_read_section_pages_through_a_section_and_numbers_passages():
+    from core.agent.tools.books import ReadSectionTool
+
+    ctx = books_ctx(StructuredSearcher())
+    first = ReadSectionTool().run({"doc": "atomic", "section": 1}, ctx)
+    assert "part=2" in first.output and first.output.count("[") >= 6
+    second = ReadSectionTool().run({"doc": "atomic", "section": 1, "part": 2}, ctx)
+    assert "passage 6" in second.output and "part=3" not in second.output
+
+
+def test_read_section_rejects_a_bad_section():
+    from core.agent.tools.books import ReadSectionTool
+
+    res = ReadSectionTool().run({"doc": "atomic", "section": "abc"}, books_ctx())
+    assert res.error and "integer" in res.output

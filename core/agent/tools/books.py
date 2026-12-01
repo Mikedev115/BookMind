@@ -34,6 +34,26 @@ def _clip(text: str) -> str:
     return text if len(text) <= SNIPPET_CHARS else text[:SNIPPET_CHARS] + "…"
 
 
+def _resolve_titles(searcher, hint):
+    """(titles, error_result) for a document hint typed by the model."""
+    hint = (hint or "").strip()
+    if not hint:
+        return None, None
+    try:
+        docs = searcher.list_documents()
+    except Exception as e:
+        return None, ToolResult(f"The library could not be listed: {e}", title="เปิดคลังไม่ได้", error=True)
+    folded = hint.casefold()
+    match = [d for d in docs if folded in (d.get("title") or "").casefold()]
+    if match:
+        return [d["title"] for d in match], None
+    known = ", ".join(d.get("title") or "-" for d in docs[:5]) or "none"
+    return None, ToolResult(
+        f"No document title contains '{hint}'. Titles available (first 5): {known}. "
+        "Use list_books to see them all.",
+        title="ไม่พบเล่มนี้", error=True)
+
+
 def _register(ctx: ToolContext, hit: Dict[str, Any]) -> int:
     return ctx.sources.add(
         hit["text"], score=hit.get("score", 0.0), title=hit.get("title") or "ไม่ระบุ",
@@ -54,6 +74,8 @@ class SearchBooksTool(Tool):
         "properties": {
             "query": {"type": "string", "description": "What to look for (any language)"},
             "top_k": {"type": "integer", "description": f"Maximum passages to return (default from settings, max {MAX_RESULTS})"},
+            "doc": {"type": "string", "description": "Optional: only search this book (part of its title)."},
+            "category": {"type": "string", "description": "Optional: only search this category."},
         },
         "required": ["query"],
     }
@@ -66,13 +88,22 @@ class SearchBooksTool(Tool):
         if err:
             return err
         query = args["query"].strip()
+        titles, docs_err = _resolve_titles(searcher, args.get("doc"))
+        if docs_err:
+            return docs_err
+        category = (args.get("category") or "").strip()
         # สองค่าคนละหน้าที่: TOP_K_RETRIEVAL = ขนาดกองที่ค้นและจัดอันดับ · TOP_K_DISPLAY = จำนวนที่ส่งให้ LLM
         # (สไลเดอร์ในหน้า Settings เขียน top_k_display — ถ้าไม่ต่อค่านี้ ผู้ใช้หมุนแล้วไม่มีอะไรเกิดขึ้น)
         display_k = max(1, min(int(args.get("top_k") or config.TOP_K_DISPLAY), MAX_RESULTS))
-        hits = searcher.search_detailed(query, top_k=max(display_k, config.TOP_K_RETRIEVAL))[:display_k]
+        hits = searcher.search_detailed(
+            query, top_k=max(display_k, config.TOP_K_RETRIEVAL), titles=titles,
+            categories=[category] if category else None,
+        )[:display_k]
         if not hits:
+            where = " in the documents you filtered to" if (titles or category) else ""
             return ToolResult(
-                f"No passages found for '{query}'. Try different wording or a broader query.",
+                f"No passages found for '{query}'{where}. Try different wording, a broader query, "
+                "or drop the doc/category filter.",
                 title=f"ไม่พบผลลัพธ์: {query}",
             )
         blocks = []
@@ -158,3 +189,93 @@ class ListBooksTool(Tool):
         ]
         more = f"\n(+{len(docs) - 100} more; narrow with filter)" if len(docs) > 100 else ""
         return ToolResult(f"{len(docs)} documents:\n" + "\n".join(lines) + more, title=f"รายการเอกสาร {len(docs)} รายการ")
+
+
+class BookOutlineTool(Tool):
+    name = "book_outline"
+    description = (
+        "Show the table of contents of one document: chapter titles, page numbers and the section id "
+        "used by read_section. Use it when the question is about a chapter, or when search results "
+        "look fragmented — instead of guessing more search terms."
+    )
+    parameters = {
+        "type": "object",
+        "properties": {"doc": {"type": "string", "description": "Part of the document title"}},
+        "required": ["doc"],
+    }
+
+    def run(self, args: Dict[str, Any], ctx: ToolContext) -> ToolResult:
+        searcher, err = _searcher(ctx)
+        if err:
+            return err
+        hint = (args.get("doc") or "").strip()
+        if not hint:
+            return ToolResult("Which document? Pass part of its title.", title="ต้องระบุเล่ม", error=True)
+        try:
+            entries = searcher.outline(title=hint)
+        except Exception as e:
+            return ToolResult(f"The outline could not be read: {e}", title="อ่านสารบัญไม่ได้", error=True)
+        if not entries:
+            return ToolResult(
+                f"No outline is stored for '{hint}'. Use search_books to find passages in it, "
+                "or read_book around a passage you already have.",
+                title="ไม่มีสารบัญ")
+        lines = []
+        for i, entry in enumerate(entries[:200]):
+            page = f" (page {entry.get('page')})" if entry.get("page") else ""
+            section = entry.get("section")
+            tag = f" [section={section}]" if section is not None else ""
+            lines.append(f"{i + 1}. {entry.get('title')}{page}{tag}")
+        if len(entries) > 200:
+            lines.append(f"(+{len(entries) - 200} more headings not shown)")
+        with_section = sum(1 for e in entries if e.get("section") is not None)
+        return ToolResult("\n".join(lines), title=f"สารบัญ {len(entries)} หัวข้อ",
+                          metadata={"headings": len(entries), "with_section": with_section})
+
+
+SECTION_PAGE = 6
+
+
+class ReadSectionTool(Tool):
+    name = "read_section"
+    description = (
+        f"Read one section of a document in order, {SECTION_PAGE} passages at a time. Take the section id "
+        "from book_outline (or from a search result). Returns numbered passages to cite as [n]; "
+        "ask for part 2, 3 ... to continue reading."
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "doc": {"type": "string", "description": "Part of the document title"},
+            "section": {"type": "integer", "description": "Section id from book_outline"},
+            "part": {"type": "integer", "description": "1 = first passages of the section (default 1)"},
+        },
+        "required": ["doc", "section"],
+    }
+
+    def run(self, args: Dict[str, Any], ctx: ToolContext) -> ToolResult:
+        searcher, err = _searcher(ctx)
+        if err:
+            return err
+        hint = (args.get("doc") or "").strip()
+        try:
+            section = int(args.get("section"))
+        except (TypeError, ValueError):
+            return ToolResult("'section' must be an integer from book_outline.", title="section ไม่ถูกต้อง", error=True)
+        part = max(1, int(args.get("part") or 1))
+        chunks = searcher.section_chunks(title=hint, section_id=section,
+                                         offset=(part - 1) * SECTION_PAGE, limit=SECTION_PAGE + 1)
+        has_more = len(chunks) > SECTION_PAGE
+        chunks = chunks[:SECTION_PAGE]
+        if not chunks:
+            return ToolResult(
+                f"Section {section} of '{hint}' has no passages. Use book_outline to get a valid section id.",
+                title="ไม่พบตอนนี้", error=True)
+        blocks = []
+        for chunk in chunks:
+            rank = _register(ctx, chunk)
+            head = f"[{rank}] {chunk.get('title')}" + (f" · {chunk.get('heading')}" if chunk.get("heading") else "")
+            blocks.append(f"{head}\n{_clip(chunk['text'])}" if ctx.sources.first_show(rank)
+                          else f"{head} — same passage as above, not repeated")
+        tail = f"\n\nMore in this section: call read_section with part={part + 1}." if has_more else ""
+        return ToolResult("\n\n---\n\n".join(blocks) + tail, title=f"อ่านตอนที่ {section} (ส่วน {part})")

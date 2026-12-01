@@ -158,7 +158,7 @@ def test_search_books_does_not_resend_a_passage_already_in_the_transcript():
     from core.agent.tools.books import SearchBooksTool
 
     class S:
-        def search_detailed(self, q, top_k=5):
+        def search_detailed(self, q, top_k=5, titles=None, categories=None, doc_ids=None):
             return [{"id": 1, "text": "passage body", "title": "Book", "score": 0.9}]
 
     ctx = ToolContext(get_searcher=lambda: S())
