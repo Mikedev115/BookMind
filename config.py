@@ -71,6 +71,16 @@ def _i(v):
     return int(float(v))
 
 
+def _b(v):
+    """true/false (also 1/0, yes/no); anything else is not a boolean and is ignored by the resolver."""
+    s = str(v).strip().lower()
+    if s in ("true", "1", "yes", "on"):
+        return True
+    if s in ("false", "0", "no", "off"):
+        return False
+    raise ValueError(f"not a boolean: {v!r}")
+
+
 def _prompt(v):
     """Prompt override. Literal 'none' = explicitly no prefix; '\\n' becomes a newline."""
     v = str(v)
@@ -97,6 +107,18 @@ _MANAGED = {
     "BM25_K1":              ("bm25_k1",               "BM25_K1",               1.5,                         _f),
     "BM25_B":               ("bm25_b",                "BM25_B",                0.75,                        _f),
     "KEYWORD_TOKENIZER":    ("keyword_tokenizer",     "KEYWORD_TOKENIZER",     _default_tokenizer,          _s),
+    # Retrieval policy — every default reproduces the behaviour before these settings existed
+    "HYBRID_MERGE":         ("hybrid_merge",          "HYBRID_MERGE",          "weighted",                  _s),
+    "RRF_K":                ("rrf_k",                 "RRF_K",                 60,                          _i),
+    "RERANK_MODE":          ("rerank_mode",           "RERANK_MODE",           "auto",                      _s),
+    "DIVERSITY_MAX_PER_DOC": ("diversity_max_per_doc", "DIVERSITY_MAX_PER_DOC", 0,                          _i),
+    # Document ingestion (core/ingest). Empty values fall back to the defaults below.
+    "PDF_PARSER":           ("pdf_parser",            "PDF_PARSER",            "pymupdf",                   _s),
+    "PDF_FALLBACK":         ("pdf_fallback",          "PDF_FALLBACK",          "pymupdf",                   _s),
+    "PDF_PARSER_FOR_SCAN":  ("pdf_parser_for_scan",   "PDF_PARSER_FOR_SCAN",   "pymupdf",                   _s),
+    "OCR_ENGINE":           ("ocr_engine",            "OCR_ENGINE",            "none",                      _s),
+    "OCR_MIN_TEXT_RATIO":   ("ocr_min_text_ratio",    "OCR_MIN_TEXT_RATIO",    0.2,                         _f),
+    "PARSE_CACHE":          ("parse_cache",           "PARSE_CACHE",           True,                        _b),
 }
 
 

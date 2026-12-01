@@ -1,7 +1,6 @@
 import os
 import json
 # pyrefly: ignore [missing-import]
-import fitz  # PyMuPDF
 import docx  # python-docx
 import xml.etree.ElementTree as ET
 import pandas as pd
@@ -100,11 +99,16 @@ class DocumentLoader:
 
     @staticmethod
     def _load_pdf(filepath, book_title=None):
+        """Plain text through the parser slot (`opts={"plain": True}`), so PDF reading has one home.
+
+        The output is byte-identical to the old loop here: one block per page holding
+        page.get_text(), joined with one newline each.
+        """
         text = ""
         try:
-            with fitz.open(filepath) as doc:
-                for page in doc:
-                    text += page.get_text() + "\n"
+            from core.ingest import parse, to_plain_text
+            parsed = parse(filepath, opts={"plain": True}, use_cache=False)
+            text = to_plain_text(parsed.blocks)
         except Exception as e:
             print(f"❌ Error loading PDF: {e}")
         return [{"content": text, "metadata_prefix": f"[{book_title}]" if book_title else ""}]
