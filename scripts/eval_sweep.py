@@ -17,9 +17,9 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import config
-from core.eval.golden import load_golden
-from core.eval.metrics import run_cases, summarize
+from bookmind import config
+from bookmind.evaluation.golden import load_golden
+from bookmind.evaluation.metrics import run_cases, summarize
 
 COMBOS = [("weighted", "auto"), ("weighted", "always"), ("rrf", "auto"), ("rrf", "always")]
 
@@ -51,8 +51,8 @@ def main(argv=None) -> int:
         print(f"อ่าน golden set ไม่ได้: {e}")
         return 2
 
-    from core.retrieval.index_meta import IndexMismatchError
-    from core.retrieval.pipeline import RetrievalPipeline
+    from bookmind.rag.index_meta import IndexMismatchError
+    from bookmind.rag.pipeline import RetrievalPipeline
 
     pipeline = RetrievalPipeline()
     try:

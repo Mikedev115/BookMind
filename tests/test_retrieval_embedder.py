@@ -7,9 +7,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import config
-from core.retrieval.embedder import SentenceTransformerEmbedder, family_for, resolve_spec
-from core.retrieval.registry import create_embedder
+from bookmind import config
+from bookmind.rag.embedder import SentenceTransformerEmbedder, family_for, resolve_spec
+from bookmind.rag.registry import create_embedder
 
 
 class FakeSTModel:
@@ -210,7 +210,7 @@ def test_other_errors_are_not_treated_as_oom():
 
 def test_device_choice_uses_the_models_real_size(monkeypatch):
     import types
-    from core.retrieval import local_models
+    from bookmind.rag import local_models
     fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(mem_get_info=lambda: (4 * 1024 ** 3, 8 * 1024 ** 3)))
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
     monkeypatch.setattr(local_models, "estimated_weights_bytes", lambda ref: 4 * 1024 ** 3)

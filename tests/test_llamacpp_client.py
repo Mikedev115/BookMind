@@ -79,9 +79,9 @@ def main():
 
     # ต้องตั้งค่าก่อน import ไคลเอนต์ เพราะ config อ่าน env ตอน import
     os.environ["LLAMACPP_BASE_URL"] = base_url
-    from core.llm.llamacpp.client import LlamaCppClient
-    from core.llm.llamacpp.config import llamacpp_config
-    from core.llm.shared.types import Message
+    from bookmind.providers.llamacpp.client import LlamaCppClient
+    from bookmind.providers.llamacpp.config import llamacpp_config
+    from bookmind.providers.shared.types import Message
 
     llamacpp_config.base_url = base_url
     llamacpp_config.host = "127.0.0.1"

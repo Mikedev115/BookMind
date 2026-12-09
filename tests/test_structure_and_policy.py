@@ -10,13 +10,13 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-import config
-from core.ingest import Block
-from core.retrieval import registry
-from core.retrieval.base_search import hybrid_merge_rrf
-from core.retrieval.index_meta import ChunkDocs
-from core.retrieval.pipeline import RetrievalPipeline
-from rag_creator import RAGCreator, TextChunker
+from bookmind import config
+from bookmind.ingest import Block
+from bookmind.rag import registry
+from bookmind.rag.base_search import hybrid_merge_rrf
+from bookmind.rag.index_meta import ChunkDocs
+from bookmind.rag.pipeline import RetrievalPipeline
+from bookmind.rag.creator import RAGCreator, TextChunker
 
 
 class FakeEmbedder:

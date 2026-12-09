@@ -7,9 +7,9 @@ import sys
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.database import db
-from core.retrieval.index_meta import IndexPaths, read_docs
-import config
+from bookmind.platform.db import db
+from bookmind.rag.index_meta import IndexPaths, read_docs
+from bookmind import config
 
 
 def fix_chunk_counts():

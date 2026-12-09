@@ -9,11 +9,11 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.agent.loop import AgentConfig, AgentLoop
-from core.agent.spill import Spiller
-from core.agent.tools.base import Tool, ToolContext, ToolResult
-from core.llm.shared.tool_stream import LLMError, StepChunk, TextStreamParser, prompted_messages
-from core.llm.shared.types import Message, ToolCall, ToolSpec
+from bookmind.agent.loop import AgentConfig, AgentLoop
+from bookmind.agent.spill import Spiller
+from bookmind.tools.base import Tool, ToolContext, ToolResult
+from bookmind.providers.shared.tool_stream import LLMError, StepChunk, TextStreamParser, prompted_messages
+from bookmind.providers.shared.types import Message, ToolCall, ToolSpec
 
 
 # ── TextStreamParser ───────────────────────────
@@ -275,7 +275,7 @@ def test_loop_prunes_old_tool_results_when_context_is_large():
 
 
 def test_loop_spills_oversized_result_to_file_and_read_output_can_page_it(tmp_path):
-    from core.agent.tools.attachment import ReadOutputTool
+    from bookmind.tools.attachment import ReadOutputTool
 
     huge = "".join(f"line {i}\n" for i in range(3000))
 

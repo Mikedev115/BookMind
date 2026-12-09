@@ -34,7 +34,7 @@ def _columns(conn):
 
 
 def test_migration_adds_parse_columns_to_an_old_table(tmp_path, monkeypatch):
-    import core.database as database_module
+    import bookmind.platform.db as database_module
 
     db_path = tmp_path / "old.db"
     with sqlite3.connect(db_path) as conn:
@@ -51,7 +51,7 @@ def test_migration_adds_parse_columns_to_an_old_table(tmp_path, monkeypatch):
 
 
 def test_update_parse_info_writes_the_row(tmp_path, monkeypatch):
-    import core.database as database_module
+    import bookmind.platform.db as database_module
 
     monkeypatch.setattr(database_module, "DB_PATH", str(tmp_path / "bookmind.db"))
     db = database_module.Database()
@@ -79,11 +79,11 @@ class FakeIngestor:
 
 @pytest.fixture()
 def api(tmp_path, monkeypatch):
-    import core.database as database_module
-    from core import library
+    import bookmind.platform.db as database_module
+    from bookmind.platform import library
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    import api.routes.admin as admin_module
+    import bookmind.api.routes.admin as admin_module
 
     monkeypatch.setattr(database_module, "DB_PATH", str(tmp_path / "bookmind.db"))
     db = database_module.Database()

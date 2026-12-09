@@ -1,15 +1,19 @@
 > ⚠️ **หมายเหตุ (v5.0):** เอกสารนี้เขียนขึ้นในสมัยสถาปัตยกรรมรุ่นก่อนเป็นหลัก (pipeline แบบ HyDE → ค้น → ตอบครั้งเดียว, Agentic แบบ decompose/evaluate,
 > Sentence Compression, Gemini/Groq แบบ SDK) ซึ่ง **ถูกแทนที่แล้ว** ด้วย agent loop แบบเรียก tool ซ้ำได้ — ดู [agent_loop.md](agent_loop.md) และ [README](../README.md)
 > ส่วนที่ยังใช้ได้: โครงสร้างข้อมูล/การ chunk, Hybrid search (Dense + BM25), Reranking, การจัดการเอกสาร (Admin). ส่วนที่ล้าสมัย: HyDE, Query Decomposer, Evaluator, Sentence Compression, Web search แบบ `duckduckgo_search`.
-> ตรวจกับโค้ดที่รันอยู่ ณ 9 ธ.ค. 2026 (คอมมิต `9918d95`): §2 การอ่านไฟล์, §11 โครงสร้างไฟล์ และ §12 Configuration ตรงกับ `config.py` จริง — **ไม่มีไฟล์ `core/config.py` ในโปรเจกต์นี้** · หัวข้อที่ติดป้าย "ของรุ่นก่อน" (§8.1, §16, §17, §20–§21, §26) บรรยายดีไซน์ที่ไม่ได้อยู่ในโค้ดปัจจุบัน และอ้าง `core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`, `core/evaluator.py` ซึ่งไม่มีอยู่ในโปรเจกต์ — อ่านเป็นประวัติ
+> ตรวจกับโค้ดที่รันอยู่ ณ 9 ธ.ค. 2026 (คอมมิต `d8f89d5`): §2 การอ่านไฟล์ และ §12 Configuration ตรงกับ `src/bookmind/config.py` — ไม่มี `config.py` ที่ root และไม่มีโฟลเดอร์ `core/` แล้ว · หัวข้อที่ติดป้าย "ของรุ่นก่อน" (§8.1, §16–§18, §20–§21, §25–§26) บรรยายดีไซน์ที่ไม่ได้อยู่ในโค้ดปัจจุบัน และอ้าง `core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`, `core/evaluator.py` ซึ่งไม่มีอยู่ในโปรเจกต์ — อ่านเป็นประวัติ
 
 # 📘 เอกสารอธิบายระบบ RAG อย่างละเอียด
 # RAG System — Technical Documentation (v4.1)
+
+> **v6 (ธ.ค. 2026):** โครงไฟล์ย้ายเข้าแพ็กเกจ `src/bookmind/` ทั้งหมด — แผนที่ชั้นและสัญญาระหว่างชั้นอยู่ที่ [architecture.md](architecture.md)
+> ส่วน §11 (โครงสร้างไฟล์) ในเอกสารนี้เป็นของรุ่นก่อน ยึด architecture.md แทน
+> ตัวเก็บเวกเตอร์เปลี่ยนจาก FAISS เป็น Qdrant (`src/bookmind/rag/stores/qdrant.py`) โดยคงพฤติกรรม retrieval เดิม
 **Developed by [Aetox.dev](https://aetox.dev)**
 
 > เอกสารฉบับนี้อธิบายระบบ RAG (Retrieval-Augmented Generation) **แบบ End-to-End** ตั้งแต่การอ่านไฟล์
 > (parser slot + OCR), Chunking, Embedding, Hybrid Search, Adaptive Reranking, การวัดคุณภาพ retrieval,
-> agent loop (`core/agent/`) จนถึง Web UI · หัวข้อที่ขึ้นต้นว่า "**ของรุ่นก่อน**" หรือ
+> agent loop (`src/bookmind/agent/`) จนถึง Web UI · หัวข้อที่ขึ้นต้นว่า "**ของรุ่นก่อน**" หรือ
 > "**ไม่มีในโค้ดปัจจุบัน**" เป็นประวัติของดีไซน์เดิม ไม่ใช่คำอธิบายโค้ดที่รันอยู่
 
 ---
@@ -20,7 +24,7 @@
 2. [Data Pipeline — การจัดการข้อมูล](#2-data-pipeline--การจัดการข้อมูล)
 3. [Chunking — การแบ่งเอกสาร](#3-chunking--การแบ่งเอกสาร)
 4. [Embedding — การแปลงข้อความเป็น Vector](#4-embedding--การแปลงข้อความเป็น-vector)
-5. [FAISS Index — ฐานข้อมูล Vector](#5-faiss-index--ฐานข้อมูล-vector)
+5. [Qdrant — ฐานข้อมูล Vector](#5-qdrant--ฐานข้อมูล-vector)
 6. [BM25 — Keyword Search](#6-bm25--keyword-search)
 7. [Hybrid Search — การค้นหาแบบผสม](#7-hybrid-search--การค้นหาแบบผสม)
 8. [Reranker + Adaptive Reranking — การจัดอันดับซ้ำอัจฉริยะ](#8-reranker--adaptive-reranking--การจัดอันดับซ้ำอัจฉริยะ)
@@ -40,7 +44,7 @@
 21. [🧠 Agentic RAG — Multi-hop Retrieval (Modular)](#21--agentic-rag--multi-hop-retrieval-modular)
 22. [🎭 Persona Management System](#22--persona-management-system)
 23. [🌐 Web Search (DuckDuckGo)](#23--web-search-duckduckgo)
-24. [📄 File Upload (In-memory Document Loader)](#24--file-upload-in-memory-document-loader)
+24. [📄 File Upload — ไฟล์แนบในแชต](#24--file-upload--ไฟล์แนบในแชต)
 25. [🔀 Mutually Exclusive Pipeline (Architecture)](#25--mutually-exclusive-pipeline-architecture)
 26. [🧠 Conversation Memory & Heuristic Fast-Path (v4.2)](#26--conversation-memory--heuristic-fast-path-v42)
 
@@ -55,7 +59,7 @@
 1. **Retrieval (ค้นหา):** ค้นหาข้อมูลที่เกี่ยวข้องจากฐานความรู้
 2. **Generation (สร้างคำตอบ):** ส่งข้อมูลที่ค้นเจอให้ LLM สรุปเป็นคำตอบ
 
-> ⚠️ **แบบของรุ่นก่อน (v4.0)** — ปัจจุบันคือ agent loop ที่เรียก tool ซ้ำได้ (`core/agent/`) ดู `docs/agent_loop.md`
+> ⚠️ **แบบของรุ่นก่อน (v4.0)** — ปัจจุบันคือ agent loop ที่เรียก tool ซ้ำได้ (`src/bookmind/agent/`) ดู `docs/agent_loop.md`
 > Classic: HyDE → Hybrid Search → Adaptive Reranking → Sentence Compression → Gemini Generation → Web UI
 > 🧠 Agentic: Decompose → Multi-hop Search → Evaluate → Balanced Select → Compress → Generate
 
@@ -83,25 +87,25 @@
 ### ขั้นตอนการอ่านข้อมูล
 
 ```
-data/uploads/book.pdf ──► core/ingest: parse_file()  ──┐
+data/uploads/book.pdf ──► src/bookmind/ingest: parse_file()  ──┐
                           parser slot + OCR + cache     │  blocks + toc + provenance
-                                                         ├─► TextChunker (rag_creator.py) ─► index
+                                                         ├─► TextChunker (src/bookmind/rag/creator.py) ─► index
 data/uploads/note.docx ─► DocumentLoader.load()  ──────┘
 ```
 
 **สองทางเข้า บรรจบที่ TextChunker ตัวเดียว:**
 
-1. **PDF → parser slot (`core/ingest/`)** — `parse_file(path)` เลือกตัวอ่านตาม `PDF_PARSER` แล้วได้
+1. **PDF → parser slot (`src/bookmind/ingest/`)** — `parse_file(path)` เลือกตัวอ่านตาม `PDF_PARSER` แล้วได้
    `ParsedDocument` เป็นรายการ Block (heading / paragraph / table / list / code / figure / caption)
    พร้อม `toc` และ `source` (parser, version, sha256, warnings)
 2. **ฟอร์แมตอื่น → `DocumentLoader`** — .docx / .xlsx / .pptx / .html / .md / .txt / .jsonl ใช้ตัวเดิมใน
-   `core/document_loader.py`; ทั้งสองทางส่งต่อให้ `TextChunker` ใน `rag_creator.py`
+   `src/bookmind/ingest/loader.py`; ทั้งสองทางส่งต่อให้ `TextChunker` ใน `src/bookmind/rag/creator.py`
 
-**ไฟล์ที่เกี่ยวข้อง:** `core/ingest/router.py` → `parse_file()` (เลือก parser + cache + เตือนหน้าสแกน +
-fallback) · `core/ingest/registry.py` (ทะเบียน adapter — import ตอนใช้ครั้งแรก ไลบรารีที่ไม่ได้ติดตั้ง
-จึงไม่กระทบตอน start) · `core/ingest/adapters/` (`pymupdf_parser`, `docling_parser`, `tesseract_ocr`,
-`typhoon_ocr`) · `core/ingest/markdown.py` (blocks ↔ markdown) · ตัวขับคือ `RAGCreator.build_and_save()`
-(เรียกผ่าน `build_index.py`)
+**ไฟล์ที่เกี่ยวข้อง:** `src/bookmind/ingest/router.py` → `parse_file()` (เลือก parser + cache + เตือนหน้าสแกน +
+fallback) · `src/bookmind/ingest/registry.py` (ทะเบียน adapter — import ตอนใช้ครั้งแรก ไลบรารีที่ไม่ได้ติดตั้ง
+จึงไม่กระทบตอน start) · `src/bookmind/ingest/adapters/` (`pymupdf_parser`, `docling_parser`, `tesseract_ocr`,
+`typhoon_ocr`) · `src/bookmind/ingest/markdown.py` (blocks ↔ markdown) · ตัวขับคือ `RAGCreator.build_and_save()`
+(เรียกผ่าน `bookmind index`)
 
 ### ตัวอ่านไฟล์ (parser slot)
 
@@ -121,7 +125,7 @@ fallback) · `core/ingest/registry.py` (ทะเบียน adapter — import
 ### Parse cache — `storage/parse_cache/`
 
 ผลการอ่านเก็บเป็น JSON 1 ไฟล์ต่อ 1 คีย์: `sha256(เนื้อไฟล์) · parser+version · ocr+version · sha256(opts)`
-(`core/ingest/cache.py`) — ลอง parser หรือ OCR ตัวใหม่จึงไม่ต้อง embed ใหม่ทั้งคลัง; สลับกลับไปตัวเดิม
+(`src/bookmind/ingest/cache.py`) — ลอง parser หรือ OCR ตัวใหม่จึงไม่ต้อง embed ใหม่ทั้งคลัง; สลับกลับไปตัวเดิม
 เจอของเดิมทันที · index สร้างใหม่จาก cache ก็ต่อเมื่อสั่ง re-index · ปิดได้ด้วย `PARSE_CACHE=false`
 
 ---
@@ -171,7 +175,7 @@ fallback) · `core/ingest/registry.py` (ทะเบียน adapter — import
 
 ### Chunking Strategy: Iterative Sliding Window (v3.5)
 
-ตัว chunker (`TextChunker` ใน `rag_creator.py`) ตัดตาม**ขอบธรรมชาติของข้อความ** ไม่ตัดตามจำนวนอักขระล้วน ๆ เพื่อไม่ให้ chunk ขึ้นต้นด้วยครึ่งคำ (ภาษาไทยจะขึ้นต้นด้วยสระ/วรรณยุกต์ลอย ซึ่งทำให้ embedding เพี้ยนและข้อความอ้างอิงอ่านไม่รู้เรื่อง)
+ตัว chunker (`TextChunker` ใน `src/bookmind/rag/creator.py`) ตัดตาม**ขอบธรรมชาติของข้อความ** ไม่ตัดตามจำนวนอักขระล้วน ๆ เพื่อไม่ให้ chunk ขึ้นต้นด้วยครึ่งคำ (ภาษาไทยจะขึ้นต้นด้วยสระ/วรรณยุกต์ลอย ซึ่งทำให้ embedding เพี้ยนและข้อความอ้างอิงอ่านไม่รู้เรื่อง)
 
 1. **แตกเป็นหน่วย (unit)** ไล่จากขอบใหญ่ไปเล็ก เฉพาะส่วนที่ยังยาวเกิน `CHUNK_SIZE`:
    1. **บรรทัด/ย่อหน้า (`\n`)** — รักษาบริบทได้ดีที่สุด
@@ -183,7 +187,7 @@ fallback) · `core/ingest/registry.py` (ทะเบียน adapter — import
 3. **หัวข้อ markdown (`#`)** เริ่ม chunk ใหม่ เมื่อ chunk ปัจจุบันมีเนื้อหาเกินหนึ่งในสามของขนาดแล้ว (และไม่พก overlap ข้ามหัวข้อ)
 4. **No Truncation**: ทุกหน่วยถูกใส่ใน chunk อย่างน้อยหนึ่งอัน ไม่มีข้อความถูกทิ้ง
 
-> เปลี่ยนวิธีตัดแล้ว chunk ของ index เดิมยังเป็นแบบเก่า — รัน `python build_index.py --force` เพื่อสร้างใหม่
+> เปลี่ยนวิธีตัดแล้ว chunk ของ index เดิมยังเป็นแบบเก่า — รัน `bookmind index --force` เพื่อสร้างใหม่
 
 ### Overlap คืออะไร?
 
@@ -213,11 +217,11 @@ Chunk 2:            [BBBB|CCCCCCCCCC]
 - Embedding จับบริบท "หนังสือเล่มไหน" ได้
 - BM25 ค้นชื่อหนังสือตรงๆ ได้
 
-**ไฟล์ที่เกี่ยวข้อง:** `rag_creator.py` → class `TextChunker`
+**ไฟล์ที่เกี่ยวข้อง:** `src/bookmind/rag/creator.py` → class `TextChunker`
 
-**ค่าตั้ง:** `config.py` → `CHUNK_SIZE = 500`, `CHUNK_OVERLAP = 100`
+**ค่าตั้ง:** `src/bookmind/config.py` → `CHUNK_SIZE = 500`, `CHUNK_OVERLAP = 100`
 
-**Section ของทุก chunk:** แต่ละ chunk จำ section ที่ตัวเองอยู่ — `heading_path` (เช่น "บทที่ 3 > กฎข้อที่ 1"), `section_id` (วิ่งต่อเนื่องภายในเล่ม), `page_from`/`page_to` (`rag_creator.py` → `TextChunker.chunk_blocks()`). PDF ที่มีแต่ bookmark ได้ section จาก สารบัญของ PyMuPDF (`_sections_from_toc()`) · สองค่านี้ทำให้ agent เรียก `book_outline` แล้วกระโดดไป `read_section` ได้ — index ที่สร้างก่อนมี section id ยังค้นได้ปกติ แต่สารบัญจะว่างจนกว่าจะ re-index
+**Section ของทุก chunk:** แต่ละ chunk จำ section ที่ตัวเองอยู่ — `heading_path` (เช่น "บทที่ 3 > กฎข้อที่ 1"), `section_id` (วิ่งต่อเนื่องภายในเล่ม), `page_from`/`page_to` (`src/bookmind/rag/creator.py` → `TextChunker.chunk_blocks()`). PDF ที่มีแต่ bookmark ได้ section จาก สารบัญของ PyMuPDF (`_sections_from_toc()`) · สองค่านี้ทำให้ agent เรียก `book_outline` แล้วกระโดดไป `read_section` ได้ — index ที่สร้างก่อนมี section id ยังค้นได้ปกติ แต่สารบัญจะว่างจนกว่าจะ re-index
 
 ---
 
@@ -243,7 +247,7 @@ Chunk 2:            [BBBB|CCCCCCCCCC]
 
 ### โมเดลที่ใช้: `Qwen/Qwen3-Embedding-0.6B`
 
-ค่าเริ่มต้นจริงในโค้ด: `config.py` → `Qwen/Qwen3-Embedding-0.6B` (env `EMBEDDING_MODEL`; เปลี่ยนได้ที่ Settings → โมเดล RAG) · prefix ต่อตระกูลโมเดลจัดการใน `core/retrieval/embedder.py` · เปลี่ยนโมเดลแล้วต้อง rebuild index (ระบบเตือน ไม่พังเงียบ)
+ค่าเริ่มต้นจริงในโค้ด: `src/bookmind/config.py` → `Qwen/Qwen3-Embedding-0.6B` (env `EMBEDDING_MODEL`; เปลี่ยนได้ที่ Settings → Embedding) · prefix ต่อตระกูลโมเดลจัดการใน `src/bookmind/rag/embedder.py` · เปลี่ยนโมเดลแล้วต้อง rebuild index (ระบบเตือน ไม่พังเงียบ)
 
 **ตารางและ Deep Dive ด้านล่างเป็นของ `intfloat/multilingual-e5-large` ซึ่งเคยเป็นค่าเริ่มต้น — เก็บไว้เป็นประวัติ**
 
@@ -325,88 +329,51 @@ Matrix: (5,738 × 1,024) float32
 = ~23.5 MB ข้อมูล vector
 ```
 
-**ไฟล์ที่เกี่ยวข้อง:** `rag_creator.py` → `build_and_save()` ใช้ `model.encode()`
+**ไฟล์ที่เกี่ยวข้อง:** `src/bookmind/rag/creator.py` → `build_and_save()` ใช้ `model.encode()`
 
 ---
 
-## 5. FAISS Index — ฐานข้อมูล Vector
+## 5. Qdrant — ฐานข้อมูล Vector
 
-### FAISS คืออะไร?
+> ก่อน v6 ชั้นนี้ใช้ FAISS (`IndexFlatIP` บน GPU) — v6 เปลี่ยนเป็น Qdrant โดยคงพฤติกรรม retrieval เดิม
+> สัญญาของชั้นนี้และที่อยู่ไฟล์อยู่ที่ [architecture.md](architecture.md) §เก็บข้อมูลที่ไหน
 
-**FAISS (Facebook AI Similarity Search)** เป็นไลบรารีจาก Meta AI สำหรับค้นหา vector ที่ใกล้เคียงกันในเวลาเร็วมาก
+### Qdrant คืออะไร?
 
-> 🎓 **Nearest Neighbor Search:** ปัญหาหลักของ vector search คือ "หา vector ที่ใกล้ที่สุด" จากหมื่น/ล้าน vectors — ถ้าเทียบทีละตัว (brute-force) จะช้ามาก แต่ FAISS ใช้เทคนิคจาก computer science เพื่อเร่งความเร็ว เช่น GPU parallelism, quantization, และ index clustering
+**Qdrant** เป็นฐานข้อมูลเวกเตอร์ที่เก็บเวกเตอร์พร้อม payload ของมันไว้ด้วยกัน — ค้นด้วยระยะที่กำหนด แล้วกรองด้วย payload ได้ในคำสั่งเดียว
 
-### ชนิด Index ที่ใช้: `IndexFlatIP`
+> 🎓 **Vector database ต่างจากไลบรารีค้นเวกเตอร์อย่างไร:** ไลบรารีอย่าง FAISS เก็บเฉพาะเวกเตอร์ ให้เราจัดการข้อความและ metadata เอง; ฐานข้อมูลเวกเตอร์เก็บทั้งสองอย่างและมี filter/payload/concurrency ในตัวเอง — BookMind จึงย้าย metadata บางส่วนลง payload
 
-```
-IndexFlatIP = Inner Product (Cosine Similarity เมื่อ normalize แล้ว)
-```
+### ที่ BookMind ใช้
 
-| คุณสมบัติ | รายละเอียด |
-|-----------|-----------|
-| Algorithm | Brute-force (ค้นทุก vector) |
-| Accuracy | 100% (exact search) |
-| Speed | เร็วมากด้วย GPU |
-| เหมาะกับ | Dataset < 1 ล้าน vectors |
+| คุณสมบัติ | ค่า |
+|-----------|-----|
+| โหมด | local mode — `qdrant-client` เปิดฐานข้อมูลจากโฟลเดอร์บนดิสก์เอง ไม่ต้องมี container |
+| ระยะ (distance) | `COSINE` (`src/bookmind/rag/stores/qdrant.py`) |
+| ชื่อ collection | มาจากโมเดล embedding + มิติ เช่น `rag_system_qwen_qwen3_embedding_0_6b_1024` |
+| payload | ข้อความ + doc/title/category/heading/section/page + `year`/`edition_status`/`family`/`valid_to` |
+| ตั้ง `QDRANT_URL` | สลับไปใช้ Qdrant server ด้วยโค้ดเส้นเดียวกัน |
 
-### 🎓 Deep Dive: Inner Product vs L2 Distance
-
-มี 2 วิธีหลักในการวัด "ความใกล้เคียง" ของ vector:
-
-```
-Inner Product (IP):  คำนวณ dot product ของ 2 vectors
-  → ค่าสูง = ความหมายใกล้กัน
-  → เมื่อ normalize แล้ว = เทียบเท่า Cosine Similarity
-
-L2 Distance (Euclidean): คำนวณ "ระยะห่าง" ระหว่าง 2 จุด
-  → ค่าต่ำ = ความหมายใกล้กัน
-  → ถ้า normalize แล้ว ผลเหมือน IP ทุกกรณี
-```
-
-**ทำไมเลือก Inner Product?**
-- E5 model ออกแบบมาให้ใช้กับ cosine similarity
-- เราทำ L2-normalize ก่อนใส่ FAISS → IP = cosine similarity ทุกกรณี
-- Inner Product **เร็วกว่า** L2 บน GPU เพราะใช้ matrix multiplication ซึ่ง GPU ถนัดมาก
-
-### 🎓 Deep Dive: ทำไม GPU ถึงเร็วกว่า CPU?
-
-```
-CPU: เก่งงานซับซ้อน แต่ทำทีละน้อย (8-16 cores)
-     → ค้น 5,738 vectors ≈ 10-50ms
-
-GPU: เก่งงานง่ายๆ แต่ทำพร้อมกันเป็นพัน (4,096+ cores)
-     → ค้น 5,738 vectors ≈ 1-5ms
-
-Vector search = "คูณ matrix + เรียงลำดับ" → GPU ถนัดมาก!
-```
-
-> ⚡ **ผลจริง:** ในระบบเรา GPU เร็วกว่า CPU **5-10 เท่า** สำหรับ 5,738 vectors
-
-### กระบวนการค้นหา
-
-```
-Query vector (1 × 1,024)
-    │
-    ▼  Inner Product กับทุก vector ใน index
-    │
-Index vectors (5,738 × 1,024)
-    │
-    ▼  Sort by score
-    │
-Top-10 results (indices + scores)
-```
-
-**เวลาค้น:** ~1-5 มิลลิวินาที (GPU) สำหรับ 5,738 vectors
+เปลี่ยน embedder = collection ใหม่ (ชื่อมีโมเดล+มิติ) — เวกเตอร์ของสองโมเดลจึงไม่ปนกัน
 
 ### ไฟล์ที่บันทึก
 
 ```
 storage/
-├── RAG_system.faiss        # FAISS index (vector data)
-├── RAG_system_data.pkl     # ข้อความ chunk ต้นฉบับ (5,738 entries)
-└── RAG_system_bm25.pkl     # Tokenized corpus สำหรับ BM25
+├── qdrant/                     # เวกเตอร์ + payload (local mode)
+├── RAG_system.store.json       # ชื่อ collection ที่ index นี้อยู่
+├── RAG_system_docs.json        # chunk id → เอกสาร
+├── RAG_system_keyword.pkl      # สถานะ BM25
+└── RAG_system_meta.json        # โมเดล/ค่าตั้งที่สร้าง index (มีไฟล์นี้ = index ใช้ได้)
 ```
+
+### local mode ล็อกโฟลเดอร์ — เปิดได้ทีละโปรเซส
+
+`bookmind serve` เป็นเจ้าของ store แต่ผู้เดียว (qdrant-client issue #765) · คำสั่งอื่นที่เปิดพร้อมกันจะได้ข้อความไทย
+บอกให้ใช้ `--via` หรือปิด service ก่อน — ไม่ใช่ traceback และไม่มีอะไรถูกเขียนทับ
+
+> ตัวเลข GPU/Inner Product ของ FAISS ที่เคยอยู่ในหัวข้อนี้ใช้กับ Qdrant local mode ไม่ได้ (ค้นบน CPU) —
+> ถ้าต้องเทียบความเร็ว ให้วัดจาก `took_ms` ของ `/v1/search` บนคลังจริง
 
 ---
 
@@ -466,7 +433,7 @@ Tokens: ["atomic", "habits", "กฎข้อที่", "ทำให้", "ม
 > 📝 **หมายเหตุ:** tokenizer ปัจจุบันใช้ regex ซึ่ง "ดีพอ" สำหรับ BM25
 > ถ้าต้องการความแม่นยำสูงขึ้น สามารถเปลี่ยนเป็น `PyThaiNLP` ในอนาคต
 
-**ไฟล์ที่เกี่ยวข้อง:** `core/retrieval/tokenizer.py` → `tokenize_thai()` / `tokenize_thai_newmm()` (ลงทะเบียนผ่าน `register_tokenizer`) · `core/retrieval/keyword.py` → `BM25Retriever.search()`
+**ไฟล์ที่เกี่ยวข้อง:** `src/bookmind/rag/tokenizer.py` → `tokenize_thai()` / `tokenize_thai_newmm()` (ลงทะเบียนผ่าน `register_tokenizer`) · `src/bookmind/rag/keyword.py` → `BM25Retriever.search()`
 
 ---
 
@@ -491,7 +458,7 @@ Query: "Atomic Habits สอนอะไร"
         ┌───────┴───────┐
         ▼               ▼
    Dense Search     BM25 Search
-   (FAISS)          (rank-bm25)
+   (Qdrant)         (rank-bm25)
         │               │
         ▼               ▼
    Raw Scores       Raw Scores
@@ -537,9 +504,9 @@ normalized = (score - min) / (max - min)
 
 ทำให้ทั้งสองอยู่ในช่วง 0–1 ก่อนรวมด้วย weight
 
-**ไฟล์ที่เกี่ยวข้อง:** `core/retrieval/base_search.py` → `hybrid_merge()`, `normalize_scores()`
+**ไฟล์ที่เกี่ยวข้อง:** `src/bookmind/rag/base_search.py` → `hybrid_merge()`, `normalize_scores()`
 
-**ค่าตั้ง:** `config.py` → `HYBRID_DENSE_WEIGHT`, `HYBRID_BM25_WEIGHT`
+**ค่าตั้ง:** `src/bookmind/config.py` → `HYBRID_DENSE_WEIGHT`, `HYBRID_BM25_WEIGHT`
 
 ---
 
@@ -572,7 +539,7 @@ Bi-Encoder (Stage 1):              Cross-Encoder (Stage 2):
 
 ### โมเดลที่ใช้: `Qwen/Qwen3-Reranker-0.6B`
 
-ค่าเริ่มต้นจริงในโค้ด: `config.py` → `Qwen/Qwen3-Reranker-0.6B` (env `RERANKER_MODEL`) · ความยาวสูงสุด `RERANKER_MAX_LENGTH` (512) · จะ rerank หรือไม่ขึ้นกับ `RERANK_MODE` (`auto` / `always` / `never`)
+ค่าเริ่มต้นจริงในโค้ด: `src/bookmind/config.py` → `Qwen/Qwen3-Reranker-0.6B` (env `RERANKER_MODEL`) · ความยาวสูงสุด `RERANKER_MAX_LENGTH` (512) · จะ rerank หรือไม่ขึ้นกับ `RERANK_MODE` (`auto` / `always` / `never`)
 
 **ตารางด้านล่างเป็นของ `BAAI/bge-reranker-v2-m3` ซึ่งเคยเป็นค่าเริ่มต้น — เก็บไว้เป็นประวัติ**
 
@@ -640,9 +607,9 @@ Hybrid Merge Scores
 > - `RERANK_SCORE_GAP = 0.20` → skip บ่อยขึ้น (เร็วกว่า แต่เสี่ยงกว่า)
 > - `RERANK_SCORE_GAP = 0.00` → rerank ทุกครั้ง (ปิด Adaptive)
 
-**ไฟล์ที่เกี่ยวข้อง:** `core/retrieval/reranker.py` → `should_rerank()` · `core/retrieval/pipeline.py` → `RetrievalPipeline._search_ids()` (จุดที่เรียกใช้จริง)
+**ไฟล์ที่เกี่ยวข้อง:** `src/bookmind/rag/reranker.py` → `should_rerank()` · `src/bookmind/rag/pipeline.py` → `RetrievalPipeline._search_ids()` (จุดที่เรียกใช้จริง)
 
-**ค่าตั้ง:** `config.py` → `RERANK_SCORE_GAP = 0.15`
+**ค่าตั้ง:** `src/bookmind/config.py` → `RERANK_SCORE_GAP = 0.15`
 
 ---
 
@@ -674,7 +641,7 @@ User: "Atomic Habits สอนวิธีสร้างนิสัยอย�
 │
 ▼ Stage 1a: Dense Search (GPU)
 │  query → โมเดล embedding (Qwen3-Embedding-0.6B) → query_vector
-│  query_vector × FAISS index → Top 10 (by cosine similarity)
+│  query_vector × Qdrant collection → Top 10 (by cosine similarity)
 │  ⏱️ ~5ms
 │
 ▼ Stage 1b: BM25 Search (CPU)
@@ -728,7 +695,7 @@ User: "Atomic Habits สอนวิธีสร้างนิสัยอย�
 | `scripts/eval_sweep.py` | รัน golden set หลาย policy (`HYBRID_MERGE` × `RERANK_MODE`) ออกมาเป็นตารางเดียว — ใช้ตัดสินว่าจะเปลี่ยนค่าเริ่มต้นไหม |
 | `scripts/eval_parsers.py` | เทียบตัวอ่าน/OCR บนไฟล์ชุดเดียวกัน: หน้า, ตัวอักษร, สัดส่วนภาษาไทย, จำนวนหัวข้อ/ตาราง, วินาทีต่อหน้า |
 
-**ตัวเลขที่วัด** (`core/eval/metrics.py`):
+**ตัวเลขที่วัด** (`src/bookmind/evaluation/metrics.py`):
 
 | ค่า | ความหมาย |
 |---|---|
@@ -747,18 +714,19 @@ User: "Atomic Habits สอนวิธีสร้างนิสัยอย�
 
 ## 11. โครงสร้างไฟล์และหน้าที่ (Modular Design)
 
+> **ของรุ่นก่อน** — แผนผังในหัวข้อนี้เป็นของ v5 · แผนที่จริง (แพ็กเกจ `src/bookmind/`) อยู่ที่ [architecture.md](architecture.md)
+
 ระบบถูกออกแบบใหม่เป็น **Modular & Service-Oriented Architecture** เพื่อแยกความรับผิดชอบ (Separation of Concerns) ให้ชัดเจน:
 
 ```
 BookMind/
 │
-├── web_server.py           🚀 Entry Point: FastAPI App + mount router/static
+├── bookmind serve           🚀 Entry Point: FastAPI App + mount router/static
 ├── config.py               ⚙️ Global Config: paths (BASE_DIR จาก __file__), ชื่อ index, ค่า tuning ของ retrieval
-├── rag_creator.py          🔨 Index Builder: chunking + embedding + เขียน FAISS/BM25 index
-├── rag_searcher.py         🔍 Facade ของชั้น RAG: RAGSearcher (load index, search, neighbors)
-├── build_index.py          ▶️  CLI: สร้าง/rebuild index จาก data/uploads
-├── discord_bot.py          💬 บอท Discord → /api/ask
-├── run_all.sh              🚀 รันเว็บ (+ Discord bot ถ้าตั้ง DISCORD_TOKEN)
+├── src/bookmind/rag/creator.py          🔨 Index Builder: chunking + embedding + เขียน FAISS/BM25 index
+├── src/bookmind/rag/service.py         🔍 Facade ของชั้น RAG: RAGSearcher (load index, search, neighbors)
+├── bookmind index          ▶️  CLI: สร้าง/rebuild index จาก data/uploads
+├── run_all.sh              🚀 เปิด service
 │
 ├── api/                    🌐 API Layer (Interface)
 │   ├── routes/             📄 Routers: chat, admin, providers, rag_models
@@ -808,12 +776,12 @@ BookMind/
 ```mermaid
 graph LR
     API[api/routes] --> SERVICE[services/chat_service]
-    SERVICE --> RUNNER[core/agent/runner]
-    RUNNER --> LOOP[core/agent/loop]
-    LOOP --> TOOLS[core/agent/tools]
-    TOOLS --> RETRIEVAL[core/retrieval/pipeline]
-    LOOP --> MANAGER[core/llm/manager]
-    MANAGER --> REGISTRY[core/llm/registry]
+    SERVICE --> RUNNER[src/bookmind/agent/runner]
+    RUNNER --> LOOP[src/bookmind/agent/loop]
+    LOOP --> TOOLS[src/bookmind/agent/tools]
+    TOOLS --> RETRIEVAL[src/bookmind/rag/pipeline]
+    LOOP --> MANAGER[src/bookmind/providers/manager]
+    MANAGER --> REGISTRY[src/bookmind/providers/registry]
     REGISTRY --> CLIENTS[openai_chat / openai_responses / anthropic_messages / llamacpp / ollama]
 ```
 
@@ -821,14 +789,13 @@ graph LR
 - **Model Independence (Agnostic):** ระบบไม่ได้ผูกติดกับโมเดลเดียว มี `llm_manager` ทำหน้าที่เป็น Gateway เชื่อมต่อได้ทุกค่าย
 - **Separation of Concerns:** แยก API, Business Logic, และ Data Access ออกจากกันเด็ดขาด
 - **Modularity:** แต่ละโฟลเดอร์ทำงานเฉพาะด้าน สามารถเปลี่ยนโมดูลหนึ่งโดยไม่กระทบส่วนอื่น
-- **Single Responsibility:** หนึ่งไฟล์ทำหน้าที่เพียงอย่างเดียว (เช่น `core/retrieval/pipeline.py` คิดเรื่องค้นหา ไม่ยุ่งกับ UI)
+- **Single Responsibility:** หนึ่งไฟล์ทำหน้าที่เพียงอย่างเดียว (เช่น `src/bookmind/rag/pipeline.py` คิดเรื่องค้นหา ไม่ยุ่งกับ UI)
 
 ---
 
 ## 12. Configuration — การตั้งค่า
 
-ค่า config อยู่ใน `config.py` ที่เดียว อ่านผ่าน `__getattr__` (ไม่มีคลาส Singleton และ **ไม่มีไฟล์
-`core/config.py`**) ลำดับเดียวกันทุกค่า: **DB (หน้า Settings) → env → default** — ค่าว่างถือว่า "ไม่ได้ตั้ง"
+ค่า config อยู่ใน `src/bookmind/config.py` ที่เดียว อ่านผ่าน `__getattr__` (ไม่มีคลาส Singleton และไม่มี `config.py` ที่ root) ลำดับเดียวกันทุกค่า: **DB (หน้า Settings) → env → default** — ค่าว่างถือว่า "ไม่ได้ตั้ง"
 
 ### 1) ค่าปรับ retrieval — `_DEFAULTS`
 
@@ -861,13 +828,13 @@ graph LR
 | OCR | `OCR_ENGINE` (`none` / `typhoon` / `tesseract`) · `OCR_MIN_TEXT_RATIO` | `none` · `0.2` |
 | parse cache | `PARSE_CACHE` | `true` |
 
-path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`) เป็นค่าคงที่ใน `config.py` ไม่ได้ปรับผ่าน UI
+path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`) คำนวณใน `src/bookmind/config.py` — `BASE_DIR` มาจาก `platform.paths.home()` (env `BOOKMIND_HOME` → โฟลเดอร์ที่มี `pyproject.toml` → โฟลเดอร์ของแพ็กเกจ) ไม่ได้ปรับผ่าน UI
 
-### 3) ค่าของ LLM / provider — `core/llm/`
+### 3) ค่าของ LLM / provider — `src/bookmind/providers/`
 
-ไม่ได้อยู่ใน `config.py`: provider แต่ละตัวอ่าน env ของตัวเองตอนสร้าง client และคีย์อ่านจาก
-`<PROVIDER_ID>_API_KEYS` (คั่นด้วย `,` เพื่อ round-robin) หรือบันทึกผ่านหน้า `/providers` (เก็บใน SQLite)
-ดูที่ `core/llm/registry.py`
+ไม่ได้อยู่ใน `src/bookmind/config.py`: provider แต่ละตัวอ่าน env ของตัวเองตอนสร้าง client และคีย์อ่านจาก
+`<PROVIDER_ID>_API_KEYS` (คั่นด้วย `,` เพื่อ round-robin) หรือบันทึกผ่าน Settings → ผู้ให้บริการ (เก็บใน SQLite)
+ดูที่ `src/bookmind/providers/registry.py`
 
 ### คำแนะนำการปรับค่า
 
@@ -883,13 +850,13 @@ path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`)
 | `BATCH_SIZE` | VRAM ไม่พอตอน build | ลดเป็น 16 |
 
 > เปลี่ยน `EMBEDDING_MODEL` แล้วต้อง rebuild index ทุกครั้ง — ระบบตรวจ layout ของ index และเตือน
-> ไม่ปล่อยให้พังเงียบ (`core/retrieval/index_meta.py`)
+> ไม่ปล่อยให้พังเงียบ (`src/bookmind/rag/index_meta.py`)
 
 ---
 
 ## 13. ทรัพยากรที่ใช้ (VRAM/RAM)
 
-> ตัวเลขทั้งหมดในหัวข้อนี้วัดจากคู่โมเดลรุ่นก่อน (`intfloat/multilingual-e5-large` + `BAAI/bge-reranker-v2-m3`) บน RTX 4060 8 GB — คู่ค่าเริ่มต้นปัจจุบันคือ Qwen3 0.6B ซึ่งเล็กกว่า แต่ยังไม่ได้วัดซ้ำในเครื่องนี้ (เครื่องนี้ยังไม่มี index ใน `storage/`)
+> ตัวเลขทั้งหมดในหัวข้อนี้วัดจากคู่โมเดลรุ่นก่อน (`intfloat/multilingual-e5-large` + `BAAI/bge-reranker-v2-m3`) บน RTX 4060 8 GB — คู่ค่าเริ่มต้นปัจจุบันคือ Qwen3 0.6B ซึ่งเล็กกว่า แต่ยังไม่ได้วัดซ้ำบนเครื่องนี้
 
 ### VRAM Budget (RTX 4060 — 8 GB)
 
@@ -897,7 +864,7 @@ path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`)
 |-----------|------|---------|
 | e5-large | ~2.2 GB | GPU (Embedding) |
 | bge-reranker-v2-m3 | ~2.2 GB | GPU (Reranking) |
-| FAISS Index | ~0.01 GB | GPU (Vector Search) |
+| Vector index (FAISS — รุ่นก่อน) | ~0.01 GB | GPU (Vector Search) |
 | CUDA overhead | ~0.8 GB | GPU (Base) |
 | **BM25** | **0 GB** | **CPU only!** |
 | **รวม** | **~5.2 GB** | เหลือ ~2.8 GB |
@@ -907,18 +874,21 @@ path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`)
 | Component | RAM |
 |-----------|-----|
 | BM25 index | ~50 MB |
-| Text data (pkl) | ~5 MB |
+| Text data (docs json + keyword pkl) | ~5 MB |
 | Python + libs | ~500 MB |
 | **รวม** | **~555 MB** |
 
 ### Storage
 
-| File | ขนาด |
-|------|------|
-| RAG_system.faiss | ~23.5 MB |
-| RAG_system_data.pkl | ~5.3 MB |
-| RAG_system_bm25.pkl | ~1 MB |
-| **รวม** | **~30 MB** |
+| ไฟล์ | เก็บอะไร |
+|------|----------|
+| `storage/qdrant/` | เวกเตอร์ + payload (Qdrant local mode) |
+| `RAG_system.store.json` | ชื่อ collection ที่ index นี้อยู่ (ชื่อมีโมเดล+มิติ) |
+| `RAG_system_docs.json` | chunk id → เอกสาร |
+| `RAG_system_keyword.pkl` | สถานะ BM25 |
+| `RAG_system_meta.json` | โมเดล/ค่าตั้งที่สร้าง index |
+
+ขนาดขึ้นกับจำนวน chunk และโมเดล — ตัวเลข ~30 MB ของ `.faiss` ในตารางเดิมเป็นของคู่โมเดลรุ่นก่อน
 
 ---
 
@@ -927,11 +897,11 @@ path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`)
 ### Embedding: `Qwen/Qwen3-Embedding-0.6B` (ค่าเริ่มต้น)
 
 - **มาจากไหน:** Hugging Face id ตาม `EMBEDDING_MODEL` — เก็บใน `~/.cache/huggingface/hub/models--Qwen--Qwen3-Embedding-0.6B`
-- **เครื่องนี้:** แคชมีแต่ config/tokenizer ยังไม่มีน้ำหนักโมเดล และ `storage/` ยังไม่มี index — ตัวเลขขนาด/VRAM ใน §13 เป็นของคู่โมเดลรุ่นก่อน
+- **เครื่องนี้:** แคช Hugging Face มีแต่ config/tokenizer (~4 MB) ยังไม่มีน้ำหนักโมเดล — ตัวเลขขนาด/VRAM ใน §13 เป็นของคู่โมเดลรุ่นก่อน
 - **ติดตั้งแบบ offline:** ตั้ง `RAG_MODELS_DIR` ชี้โฟลเดอร์ที่มีโมเดล (ชื่อโฟลเดอร์ `org-name` หรือ `name`) — `config.resolve_model_path()` เลือกให้เอง
-- **Prefix:** `query:` / `passage:` ไม่ต้องพิมพ์เอง — `core/retrieval/embedder.py` ใส่ตามตระกูลโมเดล (override ด้วย `EMBEDDING_QUERY_PROMPT` / `EMBEDDING_DOC_PROMPT`)
+- **Prefix:** `query:` / `passage:` ไม่ต้องพิมพ์เอง — `src/bookmind/rag/embedder.py` ใส่ตามตระกูลโมเดล (override ด้วย `EMBEDDING_QUERY_PROMPT` / `EMBEDDING_DOC_PROMPT`)
 - **ความยาวข้อความ:** `EMBEDDING_MAX_SEQ_LENGTH` (ว่าง = ค่าของโมเดล)
-- **เปลี่ยนโมเดล:** Settings → โมเดล RAG แล้ว rebuild index
+- **เปลี่ยนโมเดล:** Settings → Embedding แล้ว rebuild index
 
 ### Reranker: `Qwen/Qwen3-Reranker-0.6B` (ค่าเริ่มต้น)
 
@@ -947,7 +917,7 @@ path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`)
 
 ## 15. Flow Chart — ภาพรวมทุกขั้นตอน
 
-> แผนภาพนี้วาดตาม pipeline รุ่นก่อน (คลัง `.jsonl` → e5-large + HyDE) — อ่านเป็นภาพรวมของ flow ได้ แต่การอ่านไฟล์จริงตอนนี้ผ่าน `core/ingest` (§2) และ Stage 0 (HyDE) ไม่มีแล้ว (§16)
+> แผนภาพนี้วาดตาม pipeline รุ่นก่อน (คลัง `.jsonl` → e5-large + HyDE) — อ่านเป็นภาพรวมของ flow ได้ แต่การอ่านไฟล์จริงตอนนี้ผ่าน `src/bookmind/ingest` (§2) และ Stage 0 (HyDE) ไม่มีแล้ว (§16)
 
 ### A. Index Building (ทำครั้งเดียว)
 
@@ -1107,7 +1077,7 @@ Hybrid Search → Adaptive Reranking → Results
 
 ## 17. Multi-Provider LLM Generation — Gemini, Ollama, Groq
 
-> **ของรุ่นก่อน** — ปัจจุบัน provider อยู่ใน `core/llm/` (registry + manager + client ต่อ api_format) และ tool/prompt อยู่ใน `core/agent/` — ดู `docs/agent_loop.md`
+> **ของรุ่นก่อน** — ปัจจุบัน provider อยู่ใน `src/bookmind/providers/` (registry + manager + client ต่อ api_format) และ tool/prompt อยู่ใน `src/bookmind/agent/` — ดู `docs/agent_loop.md`
 
 ### หน้าที่
 
@@ -1115,7 +1085,7 @@ Hybrid Search → Adaptive Reranking → Results
 
 > 🎓 **Grounding คืออะไร?** ในบริบท AI, Grounding หมายถึงการทำให้ LLM "ยึดโยง" คำตอบกับข้อมูลจริง แทนที่จะตอบจากความรู้ทั่วไป (ซึ่งอาจผิด/เก่า) ระบบ RAG ทำ Grounding โดยการส่ง context จากหนังสือจริงให้ Gemini อ่านก่อนตอบ → คำตอบจึงอ้างอิงได้ ไม่หลอน
 
-### ไฟล์: `core/llm/generator.py` และ `core/llm/gemini_provider.py`
+### ไฟล์: `src/bookmind/providers/generator.py` และ `src/bookmind/providers/gemini_provider.py`
 
 | Component | รายละเอียด |
 |-----------|----------|
@@ -1195,6 +1165,8 @@ query + search_results
 
 ## 18. Core Package — API Keys & Modules
 
+> **ของรุ่นก่อน** — โฟลเดอร์ `core/` ถูกยุบเข้า `src/bookmind/` แล้ว (providers · platform · ingest · rag · agent) แผนที่จริงอยู่ที่ [architecture.md](architecture.md) — ส่วน Key Manager ยังอยู่ที่ `src/bookmind/platform/key_manager.py`
+
 โฟลเดอร์ `core/` เก็บ modules ที่เกี่ยวกับ LLM, API keys, และ secrets
 
 > 🎓 **ทำไมต้องแยกเป็น package?** เพราะหลักการ **Separation of Concerns (SoC)** — โค้ดที่จัดการ API keys และ LLM มีหน้าที่ต่างจากโค้ดที่ทำ RAG (search, chunk, embed) การแยกไว้ทำให้เปลี่ยน LLM หรือเพิ่ม key ได้โดยไม่กระทบส่วนอื่น
@@ -1223,10 +1195,10 @@ core/
 | ไฟล์ | หน้าที่ | ตัวอย่าง |
 |------|--------|--------|
 | `config.py` (root) | RAG tuning parameters | CHUNK_SIZE, HYBRID_WEIGHT, RERANK_GAP |
-| `core/llm/registry.py` | ทะเบียน provider + ชื่อ env ของคีย์ | `<PROVIDER_ID>_API_KEYS`, `SITE_URL`, `SITE_NAME` (header ของ OpenRouter) |
-| `core/llm/llamacpp/config.py`, `core/llm/ollama/config.py` | ค่าตั้งของแต่ละ provider จาก env | `LLAMACPP_TEMPERATURE`, `LLAMACPP_TIMEOUT`, `OLLAMA_NUM_CTX` |
+| `src/bookmind/providers/registry.py` | ทะเบียน provider + ชื่อ env ของคีย์ | `<PROVIDER_ID>_API_KEYS`, `SITE_URL`, `SITE_NAME` (header ของ OpenRouter) |
+| `src/bookmind/providers/llamacpp/config.py`, `src/bookmind/providers/ollama/config.py` | ค่าตั้งของแต่ละ provider จาก env | `LLAMACPP_TEMPERATURE`, `LLAMACPP_TIMEOUT`, `OLLAMA_NUM_CTX` |
 
-> 🎓 **Singleton Pattern คืออะไร?** `core/llm/registry.py` ถือ `registry = ProviderRegistry()` ไว้ตัวเดียวในโปรเซส โมดูลที่ต้องการ provider จึงใช้ตัวเดียวกันทั้งหมดโดยไม่ต้องอ่านค่าใหม่ทุกจุด ส่วน `config.py` อ่านค่าตั้งผ่าน `__getattr__` ทุกครั้งที่เข้าถึง (DB → env → default) จึงไม่ต้อง restart เมื่อเปลี่ยนค่าใน Settings
+> 🎓 **Singleton Pattern คืออะไร?** `src/bookmind/providers/registry.py` ถือ `registry = ProviderRegistry()` ไว้ตัวเดียวในโปรเซส โมดูลที่ต้องการ provider จึงใช้ตัวเดียวกันทั้งหมดโดยไม่ต้องอ่านค่าใหม่ทุกจุด ส่วน `config.py` อ่านค่าตั้งผ่าน `__getattr__` ทุกครั้งที่เข้าถึง (DB → env → default) จึงไม่ต้อง restart เมื่อเปลี่ยนค่าใน Settings
 
 ### Key Manager — Round-Robin Rotation
 
@@ -1257,7 +1229,7 @@ Request 3 → K3 ... → Request 10 → K10 → K1 (วนซ้ำ)
 
 ## 19. Web UI — FastAPI + SSE
 
-### ไฟล์: `web_server.py`, `api/routes/`, และ `api/sse_handlers.py`
+### ไฟล์: `bookmind serve`, `src/bookmind/api/routes/`, และ `src/bookmind/api/sse_handlers.py`
 
 Web UI ถูกแยกเป็นสัดส่วนโดยใช้ FastAPI Routers เพื่อแยกหน้าที่ของ Chat และ Admin ออกจากกัน พร้อมระบบ SSE ที่เป็นอิสระ:
 
@@ -1277,7 +1249,7 @@ Web UI ถูกแยกเป็นสัดส่วนโดยใช้ Fas
 
 ### 🎓 Deep Dive: Async Architecture
 
-งานที่บล็อก event loop ถูกย้ายไป thread ด้วย `asyncio.to_thread()` — อยู่ใน `api/routes/chat.py` (`library.purge_temp`), `api/routes/admin.py` (`creator.remove_document`) และ `core/ingestor.py` (ingest/ลบเอกสาร + reload searcher) ส่วน `web_server.py` เองมีแค่ mount router และ static:
+งานที่บล็อก event loop ถูกย้ายไป thread ด้วย `asyncio.to_thread()` — อยู่ใน `src/bookmind/api/routes/chat.py` (`library.purge_temp`), `src/bookmind/api/routes/admin.py` (`creator.remove_document`) และ `src/bookmind/ingest/ingestor.py` (ingest/ลบเอกสาร + reload searcher) ส่วน `bookmind serve` เองมีแค่ mount router และ static:
 
 ```
 ปัญหา:
@@ -1287,23 +1259,25 @@ Web UI ถูกแยกเป็นสัดส่วนโดยใช้ Fas
 
 วิธีแก้:
 - asyncio.to_thread(fn) → ย้ายงานหนัก (ingest, ลบเอกสาร, purge ไฟล์ชั่วคราว) ไป thread แยก
-- ฝั่งแชต: services/chat_service.py รัน core/agent/runner.run_agent (generator แบบ sync) ใน worker thread แล้ว relay event ผ่าน queue
+- ฝั่งแชต: `src/bookmind/api/chat_service.py` รัน `src/bookmind/agent/runner.run_agent` (generator แบบ sync) ใน worker thread แล้ว relay event ผ่าน queue
 - event loop ยังว่างรับ request อื่นได้
 ```
 
 ### Technical Stack
 
+| ชั้น | ใช้อะไร |
+|------|---------|
 | Frontend | Vanilla HTML/CSS/JS |
+| Markdown | marked.js |
+| Design | Dark + light theme + glassmorphism + Inter font |
 
 ### 🎨 Premium UI Layout (v4.1 Enhancements)
 หน้าตาของระบบถูกยกระดับสู่มาตรฐาน **Gemini Design Language**:
 1. **Sidebar Rail & Panel**: แยกส่วนของเมนูหลัก (Icon-only) และส่วนขยายเนื้อหา (เช่น ประวัติการแชท) เพื่อเพิ่มพื้นที่ใช้งานสูงสุด
-2. **Harmonized Admin & Settings Panel**: หน้าจัดการข้อมูลและการตั้งค่าถูกปรับจูนให้เป็นธีมเดียวกัน ดึงสไตล์แยกเป็น `settings.css` มีการนำทางแบบแนวนอน (Horizontal Navigation) พร้อม **Interactive Toggle Controls** เพื่อเปิดปิดโหมด HyDE และ Agentic ได้ทันที
+2. **Harmonized Admin & Settings Panel**: หน้าจัดการข้อมูลและการตั้งค่าถูกปรับจูนให้เป็นธีมเดียวกัน ดึงสไตล์แยกเป็น `settings.css` มีการนำทางแบบแนวนอน (Horizontal Navigation) พร้อมตัวเลือกผู้ให้บริการ/โมเดล และเครื่องมือของ Agent
 3. **RAG Visualization**: ในหน้าการตั้งค่ามีการแสดงแผนภาพการทำงานของระบบและคำนวณสัดส่วนน้ำหนักแบบ Dynamic อัตโนมัติ
 4. **Glassmorphism & Micro-animations**: ใช้เอฟเฟกต์โปร่งแสงและแอนิเมชันขนาดเล็กในการเปลี่ยนผ่านหน้าจอ เพื่อความพรีเมียมและลื่นไหล
 5. **Responsive Flexbox**: เลย์เอาต์ที่ยืดหยุ่น รองรับการย่อ/ขยายหน้าจอ และการใช้งานบนอุปกรณ์ต่างๆ ได้อย่างสมบูรณ์แบบ
-| Markdown | marked.js |
-| Design | Dark theme + glassmorphism + Inter font |
 
 > 🎓 **Glassmorphism คืออะไร?** เทรนด์การออกแบบ UI ที่ใช้พื้นหลังโปร่งใส (frosted glass) ผสม blur + ขอบโปร่งแสง ทำให้ UI ดูทันสมัยและสวยงาม ใน CSS ใช้ `backdrop-filter: blur()` + `background: rgba()` เพื่อสร้าง effect นี้
 
@@ -1311,11 +1285,21 @@ Web UI ถูกแยกเป็นสัดส่วนโดยใช้ Fas
 
 | Event | Data | จังหวะ |
 |-------|------|--------|
-| `status` | `{stage, message}` | เมื่อเริ่มแต่ละ stage |
-| `hyde` | `{hyde_query, time}` | หลัง HyDE สำเร็จ |
-| `sources` | `{sources[], search_time}` | หลัง Search เสร็จ |
-| `token` | `{text}` | ทุก token ที่ Gemini สร้าง |
-| `done` | `{hyde_time, search_time, gen_time, total_time}` | จบ pipeline |
+| `chat_id` | id ของบทสนทนา | ก่อนทุกอย่าง — client ใช้ต่อรอบถัดไป |
+| `session_init` | persona ของรอบนั้น | เปิด session |
+| `status` | `{stage, message}` | เริ่มงาน (`agent` = กำลังคิด) |
+| `step_start` | เลข step | เริ่มรอบของ agent |
+| `token` | `{text, step}` | ทุก token ที่โมเดลสร้าง |
+| `reasoning` | ข้อความคิดของโมเดล (ถ้ามี) | ระหว่างคิด |
+| `tool_call` | `{id, step, name, arguments}` | โมเดลขอเรียก tool |
+| `tool_result` | `{id, step, name, error, duration}` | tool ตอบกลับ |
+| `sources` | `{sources[], total}` | เมื่อมี passage ถูกอ้าง |
+| `retry` | สาเหตุที่ลองใหม่ | error ชั่วคราว |
+| `error` | `{message}` | จบด้วย error |
+| `cancelled` | — | ผู้ใช้กดหยุด |
+| `done` | `{finish, provider, model, total_time, sources_total, …}` | จบ turn |
+
+รายชื่อ event มาจาก `src/bookmind/agent/runner.py` ตัวส่งคือ `src/bookmind/api/sse_handlers.py` — event ที่ไม่รู้จักไม่ถูกส่งต่อ
 
 ### API Endpoint
 
@@ -1337,19 +1321,18 @@ Legacy body fields `mode` และ `use_hyde` ยังรับได้แต
 
 ### Frontend Features
 
-- 🌙 Dark theme + purple accent palette
-- 💬 Chat bubbles (user + AI)
-- 📑 Sources panel (คะแนน + เนื้อหา)
-- ⏱️ Timing bar (HyDE / Search / Gen / Total)
-- 🪄 HyDE toggle switch
-- 💡 Suggestion chips
-- 📱 Responsive design
+- 🌙 Dark/light theme พร้อมปุ่มสลับบนแถบหัว
+- 💬 Chat bubbles (ผู้ใช้ + โมเดล)
+- 📑 Sources panel (คะแนน + เนื้อหา) เปิดจากปุ่มแหล่งอ้างอิง
+- 🧠 Model picker + persona menu ใต้ช่องพิมพ์
+- 🪙 ป้ายโทเคนสะสม · Cache hit % ของทั้งแชต
+- 📱 แถบข้างย่อเป็น drawer บนจอแคบ
 
 ---
 
 ## 20. 🧠 Agentic RAG — Multi-hop Retrieval
 
-> **ไม่มีในโค้ดปัจจุบัน** — ไฟล์ที่อ้าง (`core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`) ไม่มีอยู่ในโปรเจกต์; agent loop ปัจจุบันอยู่ที่ `core/agent/`
+> **ไม่มีในโค้ดปัจจุบัน** — ไฟล์ที่อ้าง (`core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`) ไม่มีอยู่ในโปรเจกต์; agent loop ปัจจุบันอยู่ที่ `src/bookmind/agent/`
 
 ### Agentic RAG คืออะไร?
 
@@ -1456,7 +1439,7 @@ LLM จำแนกคำถามเป็น 2 ประเภท:
 
 ## 21. 🧠 Agentic RAG — Multi-hop Retrieval (Modular)
 
-> **ไม่มีในโค้ดปัจจุบัน** — ไฟล์ที่อ้าง (`core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`) ไม่มีอยู่ในโปรเจกต์; agent loop ปัจจุบันอยู่ที่ `core/agent/`
+> **ไม่มีในโค้ดปัจจุบัน** — ไฟล์ที่อ้าง (`core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`) ไม่มีอยู่ในโปรเจกต์; agent loop ปัจจุบันอยู่ที่ `src/bookmind/agent/`
 
 ระบบ Agentic ถูกออกแบบใหม่เป็น **Modular Engine** เพื่อแยก Business Logic ออกจากการแสดงผล:
 
@@ -1539,18 +1522,20 @@ sequenceDiagram
 
 ---
 
-## 24. 📄 File Upload (In-memory Document Loader)
+## 24. 📄 File Upload — ไฟล์แนบในแชต
 
-ระบบรองรับการอัปโหลดไฟล์ผ่าน Web UI แบบชั่วคราว (Session-based) เพื่อให้ผู้ใช้ "พูดคุย" กับไฟล์เฉพาะกิจโดยไม่ต้อง Ingest เข้าสู่ Vector Database หลัก
+ระบบรองรับการอัปโหลดไฟล์ผ่าน Web UI แบบชั่วคราว (Session-based) เพื่อให้ผู้ใช้ "พูดคุย" กับไฟล์เฉพาะกิจโดยไม่ต้อง Ingest เข้าสู่คลังหลัก
 
 ### โครงสร้างการทำงาน
-- **Temp File Storage:** ไฟล์ถูกอัปโหลดและประมวลผลทันทีในหน่วยความจำ
-- **Pipeline Bypass:** เมื่อมีไฟล์แนบ ระบบจะข้ามการดึงข้อมูลจาก FAISS/BM25 และนำเนื้อหาในไฟล์ส่งให้ LLM โดยตรง
+- **Temp File Storage:** ไฟล์ถูกเก็บชั่วคราวใต้ `data/tmp/` แล้วลบเมื่อจบเซสชัน
+- **Pipeline Bypass:** ไฟล์แนบไม่ถูกค้นด้วย Qdrant/BM25 — โมเดลอ่านเนื้อหาผ่าน tool `read_attachment`
 - **Persistence:** ไฟล์แนบจะคงอยู่ใน Context ของ UI จนกว่าผู้ใช้จะกดกากบาท (Remove File) ทำให้สามารถถามคำถามต่อเนื่องเกี่ยวกับไฟล์นั้นได้
 
 ---
 
 ## 25. 🔀 Mutually Exclusive Pipeline (Architecture)
+
+> **ของรุ่นก่อน** — ตอนนี้ web search และไฟล์แนบเป็น tool ในลูปเดียว (`web_search`, `read_attachment`) ไม่ใช่ท่อแยกกัน — ดู [agent_loop.md](agent_loop.md)
 
 สถาปัตยกรรมของ BookMind v4.1 ถูกออกแบบด้วยหลักการ **Single Responsibility Principle (SRP)** และ **Separation of Concerns (SoC)** ทำให้การไหลของข้อมูล (Data Flow) เดินเป็นท่อทางเดียวที่ชัดเจน ไม่มี Technical Debt หรือ Spaghetti Code
 
@@ -1602,10 +1587,10 @@ sequenceDiagram
 
 ### ผลดีด้านการจัดการหนี้ทางเทคนิค (Technical Debt Management)
 - **ไม่ใช่หนี้ที่ซ่อนเร้น:** การใช้ Heuristic ร่วมกับ LLM ได้ถูกกำหนดให้อยู่ในสถาปัตยกรรมแบบเปิด เผยตัว และมีเอกสารนี้อ้างอิงชัดเจน (Intentional Architectural Trade-Off)
-- **ปรับแต่งได้ง่าย:** หากรูปแบบภาษาของผู้ใช้เปลี่ยนแปลงไปในอนาคต นักพัฒนาเพียงแค่เข้ามาเพิ่มหรือลดคีย์เวิร์ดใน `CONTEXT_TRIGGERS` ภายใน [query_transformer.py](file:///home/mikedev/BookMind/core/query_transformer.py) หรือจะย้ายไปเก็บใน Database เพื่อให้ Admin ปรับแก้ได้ทาง Settings ในอนาคต
+- **ปรับแต่งได้ง่าย:** หากรูปแบบภาษาของผู้ใช้เปลี่ยนแปลงไปในอนาคต นักพัฒนาเพียงแค่เข้ามาเพิ่มหรือลดคีย์เวิร์ดใน `CONTEXT_TRIGGERS` ภายใน `query_transformer.py` (ไฟล์นี้ไม่มีแล้ว) หรือจะย้ายไปเก็บใน Database เพื่อให้ Admin ปรับแก้ได้ทาง Settings ในอนาคต
 
 ---
 
-> 📅 **Last Updated:** May 2026
-> 📝 **Author:** Antigravity AI
-> 🔖 **Version:** 4.2 — **Multi-turn Conversation Memory, Heuristic Fast-Path & Contextual RAG**
+> 📅 **Last Updated:** 9 ธ.ค. 2026
+> 📝 **Author:** Antigravity AI (เนื้อหาเดิม v4.x) · หมายเหตุ v5/v6: Aetox
+> 🔖 **Version:** 6.0 — เนื้อหาเดิม v4.2 + หมายเหตุ v5/v6 (โครง `src/bookmind/`, Qdrant)

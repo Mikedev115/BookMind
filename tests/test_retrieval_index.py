@@ -10,13 +10,13 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import config
-from core.retrieval import registry
-from core.retrieval.index_meta import ChunkDocs, IndexMismatchError, IndexPaths, read_meta
-from core.retrieval.pipeline import RetrievalPipeline
-from core.retrieval.reranker import should_rerank
-from rag_creator import RAGCreator
-from rag_searcher import RAGSearcher
+from bookmind import config
+from bookmind.rag import registry
+from bookmind.rag.index_meta import ChunkDocs, IndexMismatchError, IndexPaths, read_meta
+from bookmind.rag.pipeline import RetrievalPipeline
+from bookmind.rag.reranker import should_rerank
+from bookmind.rag.creator import RAGCreator
+from bookmind.rag.service import RAGSearcher
 
 
 class FakeEmbedder:
@@ -96,8 +96,10 @@ def test_chunkdocs_neighbors_and_listing():
     assert d.neighbor_ids(3, 1, 0) == [3]
     assert d.neighbor_ids(4, 5, 5) == [3, 4] and d.neighbor_ids(99) == []
     assert d.list_documents() == [
-        {"title": "A", "category": "x", "chunks": 3, "first_id": 0, "doc_id": 1},
-        {"title": "B", "category": None, "chunks": 2, "first_id": 3, "doc_id": 2}]
+        {"title": "A", "category": "x", "chunks": 3, "first_id": 0, "doc_id": 1,
+         "year": None, "edition_status": "unknown", "family": None},
+        {"title": "B", "category": None, "chunks": 2, "first_id": 3, "doc_id": 2,
+         "year": None, "edition_status": "unknown", "family": None}]
 
 
 def test_should_rerank_gap():
@@ -120,8 +122,10 @@ def test_build_search_and_document_access(env):
     assert [c["id"] for c in s.neighbors(2, before=5, after=5)] == [0, 1, 2]   # stays in "Fruit Book"
     assert [c["id"] for c in s.neighbors(3, before=1, after=1)] == [3, 4]
     assert s.list_documents() == [
-        {"title": "Fruit Book", "category": "Food", "chunks": 3, "first_id": 0, "doc_id": 11},
-        {"title": "Rust Book", "category": "Tech", "chunks": 2, "first_id": 3, "doc_id": 12}]
+        {"title": "Fruit Book", "category": "Food", "chunks": 3, "first_id": 0, "doc_id": 11,
+         "year": None, "edition_status": "unknown", "family": None},
+        {"title": "Rust Book", "category": "Tech", "chunks": 2, "first_id": 3, "doc_id": 12,
+         "year": None, "edition_status": "unknown", "family": None}]
 
 
 def test_no_index_raises_filenotfound(env):
@@ -201,7 +205,7 @@ def test_hot_reload_sees_new_document_and_failed_reload_keeps_old_index(env):
 
 def test_importing_searcher_loads_no_models():
     import subprocess
-    code = ("import sys, rag_searcher, rag_creator; "
+    code = ("import sys, bookmind.rag.service as rag_searcher, bookmind.rag.creator as rag_creator; "
             "assert 'sentence_transformers' not in sys.modules and 'torch' not in sys.modules, 'models imported'")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

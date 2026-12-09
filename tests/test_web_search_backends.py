@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.agent.tools import web
+from bookmind.tools import web
 
 
 def install_fake_ddgs(monkeypatch, plan):

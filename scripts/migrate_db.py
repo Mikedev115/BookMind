@@ -6,7 +6,7 @@ import sys
 # Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import config
+from bookmind import config
 
 def migrate():
     db_path = os.path.join(config.DATA_DIR, "bookmind.db")

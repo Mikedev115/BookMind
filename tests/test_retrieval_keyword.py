@@ -6,9 +6,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import config
-from core.retrieval.keyword import BM25Retriever
-from core.retrieval.registry import create_keyword_retriever, get_tokenizer, register_tokenizer
+from bookmind import config
+from bookmind.rag.keyword import BM25Retriever
+from bookmind.rag.registry import create_keyword_retriever, get_tokenizer, register_tokenizer
 
 import importlib.util
 has_pythainlp = importlib.util.find_spec("pythainlp") is not None

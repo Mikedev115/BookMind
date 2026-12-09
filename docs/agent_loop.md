@@ -1,12 +1,15 @@
 # Agent loop — วิธีที่ BookMind ตอบคำถาม
 
+> **v6 (ธ.ค. 2026):** ลูปในเอกสารนี้ไม่เปลี่ยน · ที่เปลี่ยนคือพาธไฟล์ (ย้ายเข้า `src/bookmind/`) และมีชั้น `src/bookmind/turn/`
+> ห่อลูปอีกชั้นเพื่อบังคับ approval ทุก tool call — อ่าน [architecture.md](architecture.md) ก่อน
+
 BookMind ไม่ได้ "ค้นครั้งเดียวแล้วตอบ" อีกต่อไป โมเดลเป็นคนวนเรียกเครื่องมือ (tool) เองเป็นรอบ ๆ
 แนวเดียวกับ OpenCode และ Aetox: **ค้น → อ่านผล → ค้นด้วยคำอื่น / อ่านบริบทรอบ passage / เปิดเว็บ → ... → ตอบ**
 โมเดลเป็นคนตัดสินว่า "พอแล้ว" ด้วยการหยุดเรียก tool ไม่มีรอบตายตัว
 
 ```
-user ──► run_agent() ──► AgentLoop ──┬─► LLM (core/llm)      เรียก 1 ครั้งต่อ step แบบ stream
-                                     └─► Tools ──► RAG (core/retrieval) / เว็บ / ไฟล์แนบ
+user ──► run_agent() ──► AgentLoop ──┬─► LLM (src/bookmind/providers)      เรียก 1 ครั้งต่อ step แบบ stream
+                                     └─► Tools ──► RAG (src/bookmind/rag) / เว็บ / ไฟล์แนบ
 ```
 
 ชั้น **LLM** กับชั้น **RAG** แยกกันเด็ดขาด — ไม่ import กัน; มีแค่ agent ที่เชื่อมสองฝั่งผ่าน tool
@@ -22,7 +25,7 @@ while True:
 
 เบรกมีเพียง: ยกเลิก (ปุ่ม Stop), repeat-wall, และ `max_steps` ถ้าผู้ใช้ตั้งเอง (ค่าเริ่มต้น `0` = ไม่จำกัด)
 
-## กติกาของ loop (`core/agent/loop.py`)
+## กติกาของ loop (`src/bookmind/agent/loop.py`)
 
 | กติกา | รายละเอียด |
 |---|---|
@@ -31,11 +34,11 @@ while True:
 | ถูกตัดด้วย length | ให้เขียนต่อ (≤ 2 ครั้ง) ไม่นับ step |
 | tool พัง/เรียกผิด | ส่งข้อความ error (อังกฤษ) กลับเข้า transcript ให้โมเดลแก้เอง ไม่ล้มทั้ง run |
 | deadline ต่อ call | `agent_tool_timeout` (60 วินาที) เกินแล้วตอบ `STILL RUNNING` ไม่ฆ่า turn; เรียก call เดิมซ้ำเพื่อเก็บผล (ไม่เริ่มงานใหม่) |
-| ผลลัพธ์ใหญ่ | เก็บเต็มลง `data/tool-output/<chat_id>/` ส่งหัว+ท้ายพร้อม id ให้อ่านต่อด้วย `read_output` (`core/agent/spill.py`) |
+| ผลลัพธ์ใหญ่ | เก็บเต็มลง `data/tool-output/<chat_id>/` ส่งหัว+ท้ายพร้อม id ให้อ่านต่อด้วย `read_output` (`src/bookmind/agent/spill.py`) |
 | transcript ยาว | ตัดผลลัพธ์ tool เก่า เก็บผลล่าสุด 3 รายการไว้เต็ม |
 | step สุดท้าย | ปิด tool + ใส่ prompt ให้สรุปเป็นข้อความอย่างเดียว (เมื่อถึง `max_steps` หรือ repeat-wall ชนครบ 3 ครั้ง) |
 
-### Repeat wall (`core/agent/guards.py`)
+### Repeat wall (`src/bookmind/agent/guards.py`)
 
 กฎแคบ ๆ ที่ไม่แตะการทำงานปกติ:
 
@@ -44,7 +47,7 @@ while True:
 3. call ทั้ง turn ถึง 8 และ 16 — แนบข้อความเตือน (ไม่บล็อก)
 4. เว็บล่มระดับต่ำกว่า HTTP (DNS/connect/timeout) ติดกัน 3 ครั้ง — เลิกเรียก web tool ทั้ง turn
 
-## เครื่องมือ (`core/agent/tools/`)
+## เครื่องมือ (`src/bookmind/tools/`)
 
 | tool | ทำอะไร |
 |---|---|
@@ -71,7 +74,7 @@ provider คิดเงิน input ที่ "prefix ตรงเดิมท�
 
 | จุด | ทำอย่างไร |
 |---|---|
-| Anthropic / OpenRouter+Claude | ใส่ `cache_control` ที่ tool ตัวสุดท้าย, system และข้อความล่าสุด (`core/llm/shared/cache.py`) — เจ้าอื่นแคชอัตโนมัติ ไม่ใส่ marker ที่เขาไม่รู้จัก |
+| Anthropic / OpenRouter+Claude | ใส่ `cache_control` ที่ tool ตัวสุดท้าย, system และข้อความล่าสุด (`src/bookmind/providers/shared/cache.py`) — เจ้าอื่นแคชอัตโนมัติ ไม่ใส่ marker ที่เขาไม่รู้จัก |
 | OpenAI / OpenRouter | ส่ง `prompt_cache_key` / `session_id` = แฮชของ chat id (ไม่ส่ง id จริง) ให้คำขอของแชตเดียวกันไปเครื่องที่อุ่นแคชไว้ |
 | ตัดผล tool เก่า (`_prune`) | ทีเดียวเป็นก้อนเมื่อข้ามงบ แล้วเขียนทับ transcript ถาวร — ไม่ตัดทีละนิดทุก step (ซึ่งทำให้แคชแตกทุกรอบ) |
 | ประวัติแชต | หน้าต่างขยับทีละ 6 ข้อความ ไม่ใช่ "12 ล่าสุด" ที่เลื่อนทุกคำถาม |
@@ -80,7 +83,7 @@ provider คิดเงิน input ที่ "prefix ตรงเดิมท�
 
 ตัวเลข cache hit ของทุกเจ้าถูก normalize เป็น `usage.cached_tokens` แล้วแสดงที่ป้าย "โทเคนสะสม · Cache hit %" ใต้ช่องพิมพ์ (ยอดทั้งแชต)
 
-## Prompt (`core/agent/prompts.py`)
+## Prompt (`src/bookmind/agent/prompts.py`)
 
 อังกฤษล้วนสำหรับสิ่งที่โมเดลอ่าน (system prompt, description ของ tool, ข้อความผล tool/error) ภาษาไทยอยู่ที่ UI,
 ข้อความถึงผู้ใช้ และ persona (เนื้อหาของผู้ใช้) เท่านั้น. ใส่เฉพาะสิ่งที่โมเดลไม่รู้เอง (รูปแบบอ้างอิง `[n]`, ผล tool ไม่ใช่คำสั่ง)
@@ -89,7 +92,7 @@ provider คิดเงิน input ที่ "prefix ตรงเดิมท�
 ## Event ที่ stream ออกมา
 
 `step_start` · `token` · `reasoning` · `tool_call` · `tool_result` · `sources` · `retry` · `error` · `cancelled` · `done`
-(ดูรูปแบบใน `core/agent/runner.py` และ `api/sse_handlers.py`)
+(ดูรูปแบบใน `src/bookmind/agent/runner.py` และ `api/sse_handlers.py`)
 
 ## ที่มา
 

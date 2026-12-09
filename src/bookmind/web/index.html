@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>BookMind | ผู้ช่วยอ่านหนังสือ</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- Non-blocking: a slow font CDN must not hold the page's scripts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
+    <script src="/static/js/theme.js?v=3"></script>
+    <link rel="stylesheet" href="/static/css/theme.css?v=5">
+    <link rel="stylesheet" href="/static/css/chat.css?v=4">
+
+    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+</head>
+<body class="chat-page">
+    <div class="app" id="app">
+        <!-- ── Sidebar ── -->
+        <aside class="sidebar" id="sidebar" aria-label="เมนูด้านข้าง">
+            <div class="sidebar-head">
+                <a class="brand" href="/" aria-label="BookMind หน้าแรก">
+                    <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-book-open"></use></svg>
+                    <span class="brand-name">BookMind</span>
+                </a>
+                <button class="icon-btn" id="sidebarClose" type="button" aria-label="ซ่อนแถบด้านข้าง" title="ซ่อนแถบด้านข้าง">
+                    <svg class="ic"><use href="/static/icons.svg#i-panel-left"></use></svg>
+                </button>
+            </div>
+
+            <button class="side-row new-chat" id="newChatBtn" type="button">
+                <svg class="ic"><use href="/static/icons.svg#i-square-pen"></use></svg>
+                <span>แชทใหม่</span>
+            </button>
+
+            <nav class="history" aria-label="ประวัติการแชท">
+                <div id="historyList" class="history-list"></div>
+            </nav>
+
+            <div class="sidebar-foot">
+                <a href="/admin" class="side-row"><svg class="ic"><use href="/static/icons.svg#i-library"></use></svg><span>คลังเอกสาร</span></a>
+                <a href="/settings#providers" class="side-row"><svg class="ic"><use href="/static/icons.svg#i-server"></use></svg><span>ผู้ให้บริการ</span></a>
+                <a href="/settings" class="side-row"><svg class="ic"><use href="/static/icons.svg#i-sliders"></use></svg><span>ตั้งค่า</span></a>
+                <div class="theme-row">
+                    <span class="theme-label">ธีม</span>
+                    <div class="seg seg-icons" role="group" aria-label="ธีม">
+                        <button class="seg-btn" type="button" data-theme-set="light" aria-label="สว่าง" title="สว่าง"><svg class="ic"><use href="/static/icons.svg#i-sun"></use></svg></button>
+                        <button class="seg-btn" type="button" data-theme-set="dark" aria-label="มืด" title="มืด"><svg class="ic"><use href="/static/icons.svg#i-moon"></use></svg></button>
+                        <button class="seg-btn" type="button" data-theme-set="system" aria-label="ตามระบบ" title="ตามระบบ"><svg class="ic"><use href="/static/icons.svg#i-monitor"></use></svg></button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+        <div class="scrim" id="scrim"></div>
+
+        <!-- ── Main ── -->
+        <main class="main" id="main">
+            <header class="topbar">
+                <button class="icon-btn" id="sidebarToggle" type="button" aria-label="เปิดแถบด้านข้าง" title="เปิดแถบด้านข้าง" aria-controls="sidebar" aria-expanded="true">
+                    <svg class="ic"><use href="/static/icons.svg#i-panel-left"></use></svg>
+                </button>
+
+                <!-- model picker: custom listbox over the hidden <select id="modelSelector"> (the source of truth) -->
+                <div class="model-picker">
+                    <button class="model-btn" id="modelPickerBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelPicker" title="โมเดลตอบคำถาม">
+                        <span class="model-btn-text" id="modelPickerLabel">กำลังโหลดโมเดล…</span>
+                        <svg class="ic chev"><use href="/static/icons.svg#i-chevron-down"></use></svg>
+                    </button>
+                    <select id="modelSelector" hidden aria-hidden="true" tabindex="-1">
+                        <option value="">กำลังโหลดโมเดล...</option>
+                    </select>
+                    <div class="popover model-popover" id="modelPicker" hidden>
+                        <div class="model-search">
+                            <svg class="ic"><use href="/static/icons.svg#i-search"></use></svg>
+                            <input id="modelSearch" type="text" placeholder="ค้นหาโมเดล" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="modelList" aria-label="ค้นหาโมเดล">
+                            <button class="icon-btn icon-btn-sm" id="modelRefreshBtn" type="button" aria-label="รีเฟรชรายการโมเดลของผู้ให้บริการนี้" title="รีเฟรชรายการโมเดล">
+                                <svg class="ic"><use href="/static/icons.svg#i-refresh"></use></svg>
+                            </button>
+                        </div>
+                        <div class="model-list" id="modelList" role="listbox" aria-label="โมเดล"></div>
+                        <div class="model-foot">
+                            <button class="menu-item" id="modelAddModelBtn" type="button"><svg class="ic"><use href="/static/icons.svg#i-plus"></use></svg><span>เพิ่มโมเดล…</span></button>
+                            <button class="menu-item" id="modelAddProviderBtn" type="button"><svg class="ic"><use href="/static/icons.svg#i-plus"></use></svg><span>เพิ่มผู้ให้บริการ…</span></button>
+                        </div>
+                    </div>
+                </div>
+
+                <span class="spacer"></span>
+
+                <!-- token usage (cumulative for this chat) -->
+                <div class="usage-wrap">
+                    <button id="usageBadge" class="usage-badge" type="button" hidden aria-haspopup="dialog" aria-expanded="false" title="โทเคนสะสมของแชตนี้">
+                        <svg class="ic"><use href="/static/icons.svg#i-database"></use></svg>
+                        <span id="usageBadgeText"></span>
+                    </button>
+                    <div id="usagePopover" class="popover usage-popover" role="dialog" aria-label="โทเคนสะสม" hidden>
+                        <div class="usage-title">โทเคนสะสม <span>ทั้งแชต</span></div>
+                        <div class="usage-row"><span>Input</span><b id="usageInput"></b></div>
+                        <div class="usage-row"><span>Output</span><b id="usageOutput"></b></div>
+                        <div class="usage-row"><span>Input จากแคช</span><b id="usageCached"></b></div>
+                        <div class="usage-row"><span>Cache hit</span><b id="usageHit"></b></div>
+                        <div class="usage-row"><span>Input ใหม่</span><b id="usageFresh"></b></div>
+                        <p class="usage-note">ยอดสะสมทั้งแชต ไม่ใช่ขนาด context ล่าสุด Cache hit คิดจาก cached input ÷ input รวม (ผู้ให้บริการที่ไม่รายงานแคชจะแสดง —)</p>
+                    </div>
+                </div>
+
+                <button class="icon-btn" id="sourcesToggle" type="button" aria-label="แหล่งอ้างอิง" title="แหล่งอ้างอิง" aria-controls="sourcesPanel" aria-expanded="false">
+                    <svg class="ic"><use href="/static/icons.svg#i-quote"></use></svg>
+                </button>
+            </header>
+
+            <!-- conversation (the scroll container) -->
+            <div id="chatMessages" class="chat-viewport" role="log" aria-live="polite" aria-label="บทสนทนา"></div>
+            <button class="scroll-down" id="scrollDownBtn" type="button" aria-label="เลื่อนลงล่างสุด" hidden>
+                <svg class="ic"><use href="/static/icons.svg#i-arrow-down"></use></svg>
+            </button>
+
+            <!-- composer -->
+            <div class="composer" id="composer">
+                <div class="composer-inner">
+                    <div class="composer-box" id="composerBox">
+                        <div id="filePreviewContainer" class="file-chip" hidden>
+                            <svg class="ic"><use href="/static/icons.svg#i-paperclip"></use></svg>
+                            <span id="fileName"></span>
+                            <button id="clearFileBtn" type="button" class="chip-x" aria-label="เอาไฟล์แนบออก"><svg class="ic"><use href="/static/icons.svg#i-x"></use></svg></button>
+                        </div>
+                        <textarea id="queryInput" rows="1" placeholder="ถามอะไรก็ได้" aria-label="ข้อความถึง BookMind" enterkeyhint="send"></textarea>
+                        <div class="composer-bar">
+                            <button class="tool-btn" id="uploadTempBtn" type="button" aria-label="แนบไฟล์" title="แนบไฟล์">
+                                <svg class="ic"><use href="/static/icons.svg#i-plus"></use></svg>
+                            </button>
+                            <input type="file" id="tempFileInput" hidden>
+
+                            <button class="tool-pill web" id="webSearchBtn" type="button" aria-pressed="false" title="ค้นหาบนเว็บ">
+                                <svg class="ic"><use href="/static/icons.svg#i-globe"></use></svg><span>ค้นเว็บ</span>
+                            </button>
+
+                            <div class="persona-wrap">
+                                <button class="tool-pill" id="personaMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="personaFloatingMenu">
+                                    <svg class="ic"><use href="/static/icons.svg#i-user-circle"></use></svg>
+                                    <span id="currentPersonaLabel">บทบาท: ทั่วไป</span>
+                                    <svg class="ic chev"><use href="/static/icons.svg#i-chevron-down"></use></svg>
+                                </button>
+                                <div class="popover persona-menu" id="personaFloatingMenu" role="menu" aria-label="เลือกบทบาท" hidden></div>
+                            </div>
+
+                            <span class="spacer"></span>
+                            <button id="sendBtn" class="send-btn" type="button" aria-label="ส่ง" title="ส่ง" disabled>
+                                <svg class="ic"><use href="/static/icons.svg#i-arrow-up"></use></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <p class="composer-note">BookMind อาจตอบผิดพลาดได้ ควรตรวจสอบกับแหล่งอ้างอิง</p>
+                </div>
+            </div>
+        </main>
+
+        <!-- ── Sources panel (slide-over) ── -->
+        <aside class="sources-panel" id="sourcesPanel" aria-label="แหล่งอ้างอิง" inert>
+            <div class="sources-head">
+                <h2>แหล่งอ้างอิง</h2>
+                <button class="icon-btn" id="sourcesClose" type="button" aria-label="ปิดแหล่งอ้างอิง"><svg class="ic"><use href="/static/icons.svg#i-x"></use></svg></button>
+            </div>
+            <div id="sourcesList" class="sources-list"></div>
+        </aside>
+    </div>
+
+    <template id="heroTemplate">
+        <section class="hero" id="welcomeHero">
+            <h2>มีอะไรให้ช่วยไหม</h2>
+            <div class="suggestions" role="group" aria-label="ตัวอย่างคำถาม">
+                <button class="suggestion" type="button" data-prompt="มีหนังสืออะไรอยู่ในคลังของฉันบ้าง?">มีหนังสืออะไรอยู่ในคลังของฉันบ้าง?</button>
+                <button class="suggestion" type="button" data-prompt="สรุปประเด็นสำคัญของหนังสือแต่ละเล่มให้หน่อย">สรุปประเด็นสำคัญของหนังสือแต่ละเล่ม</button>
+                <button class="suggestion" type="button" data-prompt="ค้นหาข้อมูลเกี่ยวกับ ">ค้นหาข้อมูลเกี่ยวกับ…</button>
+                <button class="suggestion" type="button" data-prompt="เปรียบเทียบมุมมองของหนังสือสองเล่มเกี่ยวกับ ">เปรียบเทียบมุมมองของหนังสือสองเล่ม</button>
+            </div>
+        </section>
+    </template>
+
+    <script type="module" src="/static/js/main.js?v=13"></script>
+</body>
+</html>

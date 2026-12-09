@@ -24,12 +24,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import config
-import core.database as database
-from core import library
-from core.retrieval import registry
-from core.retrieval.index_meta import ChunkDocs, IndexPaths, read_docs, read_meta
-from rag_creator import RAGCreator, TextChunker, _hard_slices
+from bookmind import config
+import bookmind.platform.db as database
+from bookmind.platform import library
+from bookmind.rag import registry
+from bookmind.rag.index_meta import ChunkDocs, IndexPaths, read_docs, read_meta
+from bookmind.rag.creator import RAGCreator, TextChunker, _hard_slices
 
 registry._ensure_builtins()   # the most recently registered adapter wins: built-ins first, so the fakes below override them
 from test_retrieval_index import DOC_A, DOC_B  # noqa: E402,F401  (registers the fake embedder/reranker)
@@ -128,8 +128,8 @@ def lib(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "t.db"))
     database.db.init_db()
 
-    from api.routes import admin, chat
-    from services.chat_service import chat_service
+    from bookmind.api.routes import admin, chat
+    from bookmind.api.chat_service import chat_service
     monkeypatch.setattr(chat_service, "_searcher", None)
     monkeypatch.setattr(admin, "_ingestor", None)
     app = FastAPI()
@@ -163,10 +163,10 @@ def test_remove_document_drops_chunks_everywhere(lib):
     assert meta["created_at"] == before["created_at"]
     assert [d["doc_id"] for d in read_docs(lib.paths).documents] == [12]
 
-    from rag_searcher import RAGSearcher
+    from bookmind.rag.service import RAGSearcher
     s = RAGSearcher()
     s.load_index()
-    assert s.data == DOC_B and s.pipeline._state.dense.index.ntotal == 2
+    assert s.data == DOC_B and s.pipeline._state.dense.count() == 2
     assert all(h["title"] == "Rust Book" for h in s.search_detailed("apples orchards pollination", top_k=5))
     assert s.search("Cargo crates", top_k=1)[0][0] == DOC_B[1]
     assert s.get_chunk(0)["text"] == DOC_B[0] and s.get_chunk(2) is None
@@ -187,7 +187,7 @@ def test_removing_the_last_document_removes_the_index(lib):
     c = RAGCreator()
     c.update_index(DOC_B, doc_id=12, title="Rust Book")
     assert c.remove_document(12) == 2
-    assert not any(os.path.exists(p) for p in (lib.paths.faiss, lib.paths.data, lib.paths.keyword,
+    assert not any(os.path.exists(p) for p in (lib.paths.store, lib.paths.keyword,
                                                lib.paths.docs, lib.paths.meta))
 
 
@@ -205,12 +205,12 @@ def search(lib, q):
 
 
 def test_first_upload_on_a_fresh_install_builds_the_index(lib):
-    assert not os.path.exists(lib.paths.faiss)
+    assert not os.path.exists(lib.paths.store)
     r = upload(lib, "fruit.md", FRUIT, book_title="Fruit Book", category="Food")
     assert r.status_code == 200 and r.json()["success"], r.text
     doc = lib.client.get("/api/documents").json()["documents"][0]
     assert doc["status"] == "COMPLETED" and doc["total_chunks"] >= 1 and doc["error_message"] is None
-    assert os.path.exists(lib.paths.faiss)
+    assert os.path.exists(lib.paths.store)
     hits = search(lib, "pollination of apples")                    # the running service sees the new index
     assert hits and hits[0]["doc_id"] == doc["id"]
     upload(lib, "rust.md", RUST, book_title="Rust Book")           # second upload hot-reloads the searcher
@@ -257,7 +257,7 @@ def test_delete_removes_chunks_file_and_row(lib):
 def test_deleting_the_last_document_empties_the_library(lib):
     a = upload(lib, "rust.md", RUST, book_title="Rust Book").json()["doc_id"]
     assert lib.client.delete(f"/api/documents/{a}").json()["success"]
-    assert not os.path.exists(lib.paths.faiss)
+    assert not os.path.exists(lib.paths.store)
     with pytest.raises(FileNotFoundError):                      # the book tools turn this into "library is empty"
         lib.service.get_searcher()
     assert upload(lib, "rust.md", RUST).json()["success"]       # and the library can be filled again
@@ -286,7 +286,7 @@ def test_document_deleted_while_processing_leaves_no_chunks(lib):
         f.write(RUST)
     ing = lib.admin.get_ingestor()
     asyncio.run(ing.process_document(777, path, "Ghost", None))      # row 777 does not exist (deleted meanwhile)
-    assert not os.path.exists(lib.paths.faiss)
+    assert not os.path.exists(lib.paths.store)
 
 
 # ═══════════ 3. build_index registers its books ═══════════

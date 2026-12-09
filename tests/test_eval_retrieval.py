@@ -13,8 +13,8 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from core.eval.golden import load_golden
-from core.eval.metrics import doc_matches, run_cases, score_case, summarize
+from bookmind.evaluation.golden import load_golden
+from bookmind.evaluation.metrics import doc_matches, run_cases, score_case, summarize
 
 GOLDEN = os.path.join(ROOT, "eval", "golden.jsonl")
 
@@ -135,9 +135,9 @@ def test_cli_help_runs():
 
 
 def test_cli_explains_a_missing_index_without_a_traceback(tmp_path):
-    from core.retrieval.index_meta import IndexPaths
-    import config
-    if os.path.exists(IndexPaths(config.STORAGE_DIR, config.INDEX_NAME).faiss):
+    from bookmind.rag.index_meta import IndexPaths
+    from bookmind import config
+    if os.path.exists(IndexPaths(config.STORAGE_DIR, config.INDEX_NAME).store):
         pytest.skip("a real index exists here; this test needs an empty storage/")
 
     golden = tmp_path / "g.jsonl"

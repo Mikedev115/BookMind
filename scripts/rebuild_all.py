@@ -8,10 +8,10 @@ import shutil
 # Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core import library
-from core.database import db
-from core.ingestor import Ingestor
-import config
+from bookmind.platform import library
+from bookmind.platform.db import db
+from bookmind.ingest.ingestor import Ingestor
+from bookmind import config
 
 async def rebuild():
     print("🧹 [1/3] Clearing old data...")

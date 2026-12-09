@@ -9,16 +9,16 @@ import threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.agent.loop import AgentConfig, AgentLoop
-from core.agent.runner import HISTORY_KEEP, HISTORY_STEP, cache_key_for, history_to_messages
-from core.agent.tools.base import SourceRegistry, Tool, ToolContext, ToolResult
-from core.agent.tools.web import PageCache
-from core.llm.anthropic_messages.client import AnthropicMessagesClient
-from core.llm.openai_chat.client import OpenAIChatClient
-from core.llm.openai_responses.client import OpenAIResponsesClient
-from core.llm.shared import cache as pc
-from core.llm.shared.tool_stream import StepChunk
-from core.llm.shared.types import GenerationConfig, Message, ToolCall, ToolSpec
+from bookmind.agent.loop import AgentConfig, AgentLoop
+from bookmind.agent.runner import HISTORY_KEEP, HISTORY_STEP, cache_key_for, history_to_messages
+from bookmind.tools.base import SourceRegistry, Tool, ToolContext, ToolResult
+from bookmind.tools.web import PageCache
+from bookmind.providers.anthropic_messages.client import AnthropicMessagesClient
+from bookmind.providers.openai_chat.client import OpenAIChatClient
+from bookmind.providers.openai_responses.client import OpenAIResponsesClient
+from bookmind.providers.shared import cache as pc
+from bookmind.providers.shared.tool_stream import StepChunk
+from bookmind.providers.shared.types import GenerationConfig, Message, ToolCall, ToolSpec
 
 TOOLS = [ToolSpec("a", "first"), ToolSpec("b", "second")]
 MSGS = [Message("system", "be helpful"), Message("user", "q1"), Message("assistant", "a1"), Message("user", "q2")]
@@ -155,10 +155,10 @@ def test_source_registry_points_at_passages_already_shown_until_forgotten():
 
 
 def test_search_books_does_not_resend_a_passage_already_in_the_transcript():
-    from core.agent.tools.books import SearchBooksTool
+    from bookmind.tools.books import SearchBooksTool
 
     class S:
-        def search_detailed(self, q, top_k=5, titles=None, categories=None, doc_ids=None):
+        def search_detailed(self, q, top_k=5, titles=None, categories=None, doc_ids=None, **kwargs):
             return [{"id": 1, "text": "passage body", "title": "Book", "score": 0.9}]
 
     ctx = ToolContext(get_searcher=lambda: S())
@@ -182,7 +182,7 @@ def test_page_cache_is_thread_safe_and_evicts_oldest():
 
 
 def test_web_fetch_tools_share_one_page_cache_across_questions():
-    from core.agent.tools import build_tools
+    from bookmind.tools import build_tools
 
     a = next(t for t in build_tools(use_web_search=True) if t.name == "web_fetch")
     b = next(t for t in build_tools(use_web_search=True) if t.name == "web_fetch")
@@ -191,7 +191,7 @@ def test_web_fetch_tools_share_one_page_cache_across_questions():
 
 def test_query_embeddings_are_cached_per_text():
     import numpy as np
-    from core.retrieval.embedder import SentenceTransformerEmbedder as E
+    from bookmind.rag.embedder import SentenceTransformerEmbedder as E
 
     calls = []
     e = E.__new__(E)

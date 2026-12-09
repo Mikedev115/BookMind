@@ -15,7 +15,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from core.llm import local
+from bookmind.providers import local
 from test_llm_clients import stub  # noqa: F401  (fixture ที่ env ต้องใช้)
 from test_llm_registry_api import env  # noqa: F401  (fixture)
 

@@ -10,9 +10,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import services.chat_service as chat_service_module  # noqa: E402
-from api.sse_handlers import agent_event_generator  # noqa: E402
-from core import database  # noqa: E402
+import bookmind.api.chat_service as chat_service_module  # noqa: E402
+from bookmind.api.sse_handlers import agent_event_generator  # noqa: E402
+from bookmind.platform import db as database  # noqa: E402
 
 
 @pytest.fixture()

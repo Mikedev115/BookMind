@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bookmind"
+version = "6.0.0"
+description = "BookMind — a tool-calling RAG agent over your own library, with a CLI, an HTTP API and an MCP server"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+    "sse-starlette",
+    "httpx",
+    "python-dotenv",
+    "sentence-transformers>=2.7",
+    "transformers>=4.51",
+    "rank-bm25",
+    "pythainlp",
+    "torch",
+    "torchvision",
+    "numpy",
+    "pandas",
+    "openpyxl",
+    "python-pptx",
+    "python-docx",
+    "PyMuPDF",
+    "beautifulsoup4",
+    "ddgs",
+    "trafilatura",
+    "qdrant-client>=1.9",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+bookmind = "bookmind.cli.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+bookmind = ["web/*.html", "web/static/**/*", "providers/*.json", "prompts/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

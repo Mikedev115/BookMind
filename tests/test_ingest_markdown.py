@@ -8,7 +8,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from core.ingest.markdown import blocks_from_markdown, to_markdown, to_plain_text, toc_from_blocks
+from bookmind.ingest.markdown import blocks_from_markdown, to_markdown, to_plain_text, toc_from_blocks
 
 SAMPLE = """# บทที่ 1 นิสัย
 

@@ -18,8 +18,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.eval.golden import load_golden
-from core.eval.metrics import run_cases, summarize
+from bookmind.evaluation.golden import load_golden
+from bookmind.evaluation.metrics import run_cases, summarize
 
 
 def _print_table(rows, k):
@@ -52,8 +52,8 @@ def main(argv=None) -> int:
     if args.limit > 0:
         cases = cases[:args.limit]
 
-    from core.retrieval.index_meta import IndexMismatchError
-    from core.retrieval.pipeline import RetrievalPipeline
+    from bookmind.rag.index_meta import IndexMismatchError
+    from bookmind.rag.pipeline import RetrievalPipeline
 
     pipeline = RetrievalPipeline()
     try:

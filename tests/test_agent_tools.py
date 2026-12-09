@@ -11,10 +11,10 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.agent.tools.base import SourceRegistry, ToolContext
-from core.agent.tools.books import ListBooksTool, ReadBookTool, SearchBooksTool
-from core.agent.tools import web as webmod
-from core.agent.tools.web import (
+from bookmind.tools.base import SourceRegistry, ToolContext
+from bookmind.tools.books import ListBooksTool, ReadBookTool, SearchBooksTool
+from bookmind.tools import web as webmod
+from bookmind.tools.web import (
     PageCache, SearchGate, SearchOutcome, UnsafeURL, WebFetchTool, WebSearchTool,
     check_url_safe, filter_by_domain, find_in_text, merge_results,
 )
@@ -29,7 +29,7 @@ class FakeSearcher:
             {"id": 2, "text": "[Atomic Habits] กฎข้อที่สาม", "score": 0.4, "title": "Atomic Habits"},
         ]
 
-    def search_detailed(self, query, top_k=None, titles=None, categories=None, doc_ids=None):
+    def search_detailed(self, query, top_k=None, titles=None, categories=None, doc_ids=None, **kwargs):
         self.last_filter = {"titles": titles, "categories": categories}
         if titles and not any(t in "Atomic Habits" for t in titles):
             return []
@@ -49,10 +49,49 @@ def books_ctx(searcher=None):
     return ToolContext(get_searcher=lambda: searcher or FakeSearcher())
 
 
+def test_search_books_passes_the_edition_arguments_and_shows_the_label():
+    """An agent must be able to ask for a year, and the source line must say which edition it is."""
+    class Editioned(FakeSearcher):
+        def __init__(self):
+            self.docs = [{"id": 4, "text": "[คู่มือ] ข้อกำหนดปีเก่า", "score": 0.8, "title": "คู่มือ",
+                          "year": 2022, "edition_status": "superseded",
+                          "edition_label": "ฉบับปี 2565 (ถูกแทนที่แล้ว)"}]
+            self.seen = {}
+
+        def search_detailed(self, query, top_k=None, titles=None, categories=None, doc_ids=None, **kw):
+            self.seen = kw
+            return self.docs
+
+    searcher = Editioned()
+    res = SearchBooksTool().run({"query": "ข้อกำหนด", "year": 2022, "include_superseded": True},
+                                books_ctx(searcher))
+    assert searcher.seen == {"year": 2022, "include_superseded": True}
+    assert "ฉบับปี 2565" in res.output
+    assert res.output.startswith("⚠ พบเฉพาะฉบับที่ถูกแทนที่แล้ว")       # the warning leads, not hides
+
+
+def test_search_books_rejects_a_year_that_is_not_a_number():
+    res = SearchBooksTool().run({"query": "นิสัย", "year": "ปีที่แล้ว"}, books_ctx())
+    assert res.error and "year" in res.output
+
+
+def test_list_books_says_the_edition_of_each_document():
+    class Editioned(FakeSearcher):
+        def list_documents(self):
+            return [{"title": "คู่มือ", "category": None, "chunks": 2, "first_id": 0, "year": 2022,
+                     "edition_status": "superseded"},
+                    {"title": "บันทึก", "category": None, "chunks": 1, "first_id": 2}]
+
+    res = ListBooksTool().run({}, books_ctx(Editioned()))
+    assert "ฉบับปี 2565 (ถูกแทนที่แล้ว)" in res.output
+    assert "ไม่ระบุปี" in res.output
+
+
 def test_search_books_numbers_passages_and_registers_sources():
     ctx = books_ctx()
     res = SearchBooksTool().run({"query": "นิสัย"}, ctx)
     assert not res.error and res.output.startswith("[1] Atomic Habits")
+    assert "chunk_id=0" in res.output                      # id ถาวรที่ read_book ใช้ได้โดยไม่ต้องพึ่ง [n]
     assert ctx.sources.get(1)["extra"]["chunk_id"] == 0
 
 
@@ -68,12 +107,29 @@ def test_search_books_without_index_tells_model_not_to_invent():
     assert res.error and "no index" in res.output.lower()
 
 
-def test_read_book_reads_neighbours_by_source_number_and_keeps_numbering_stable():
+def test_read_book_reads_neighbours_by_chunk_id_and_keeps_numbering_stable():
     ctx = books_ctx()
     SearchBooksTool().run({"query": "นิสัย"}, ctx)
-    res = ReadBookTool().run({"source": 1, "before": 0, "after": 2}, ctx)
+    res = ReadBookTool().run({"chunk_id": 0, "before": 0, "after": 2}, ctx)
     assert not res.error
-    assert "[1]  <- passage you asked about" in res.output and "[2]" in res.output and "[3]" in res.output
+    assert "[1] · chunk_id=0  <- passage you asked about" in res.output
+    assert "[2]" in res.output and "[3]" in res.output
+    again = ReadBookTool().run({"chunk_id": 0, "before": 0, "after": 2}, ctx)
+    assert "same passage as above, not repeated" in again.output
+
+
+def test_read_book_works_without_run_state_by_chunk_id():
+    ctx = books_ctx()                                       # sources ว่าง: ไม่มี run ให้พึ่งเลย
+    res = ReadBookTool().run({"chunk_id": 1, "before": 1, "after": 1}, ctx)
+    assert not res.error and "[2] · chunk_id=1  <- passage you asked about" in res.output
+    assert len(ctx.sources) == 3
+
+
+def test_read_book_still_accepts_the_source_alias():
+    ctx = books_ctx()
+    SearchBooksTool().run({"query": "นิสัย"}, ctx)
+    res = ReadBookTool().run({"source": 1}, ctx)
+    assert not res.error and "<- passage you asked about" in res.output
 
 
 def test_read_book_rejects_non_library_numbers():
@@ -81,6 +137,8 @@ def test_read_book_rejects_non_library_numbers():
     ctx.sources.add("web page", url="http://x", kind="web")
     assert ReadBookTool().run({"source": 1}, ctx).error
     assert ReadBookTool().run({"source": 99}, ctx).error
+    assert ReadBookTool().run({}, ctx).error                 # ไม่ส่งทั้ง chunk_id และ source
+    assert ReadBookTool().run({"chunk_id": 99}, ctx).error   # chunk_id ที่ไม่มีในคลัง
 
 
 def test_list_books_filters_by_title():
@@ -246,8 +304,8 @@ def test_find_in_text_is_case_insensitive_and_bounded():
 
 # ── runner ─────────────────────────────────────
 def test_runner_builds_transcript_with_history_without_old_citations_and_runs_loop(monkeypatch):
-    from core.agent import runner
-    from core.llm.shared.tool_stream import StepChunk
+    from bookmind.agent import runner
+    from bookmind.providers.shared.tool_stream import StepChunk
 
     captured = {}
 
@@ -288,7 +346,7 @@ class StructuredSearcher(FakeSearcher):
 
 
 def test_search_books_passes_the_document_filter_and_category():
-    from core.agent.tools.books import SearchBooksTool as Tool_
+    from bookmind.tools.books import SearchBooksTool as Tool_
 
     searcher = StructuredSearcher()
     ctx = books_ctx(searcher)
@@ -298,14 +356,14 @@ def test_search_books_passes_the_document_filter_and_category():
 
 
 def test_search_books_names_known_titles_when_the_filter_matches_nothing():
-    from core.agent.tools.books import SearchBooksTool as Tool_
+    from bookmind.tools.books import SearchBooksTool as Tool_
 
     res = Tool_().run({"query": "นิสัย", "doc": "quantum physics"}, books_ctx())
     assert res.error and "Atomic Habits" in res.output
 
 
 def test_book_outline_lists_sections():
-    from core.agent.tools.books import BookOutlineTool
+    from bookmind.tools.books import BookOutlineTool
 
     res = BookOutlineTool().run({"doc": "atomic"}, books_ctx(StructuredSearcher()))
     assert not res.error
@@ -314,7 +372,7 @@ def test_book_outline_lists_sections():
 
 
 def test_book_outline_without_an_outline_says_what_to_do():
-    from core.agent.tools.books import BookOutlineTool
+    from bookmind.tools.books import BookOutlineTool
 
     class NoToc(StructuredSearcher):
         def outline(self, doc_id=None, title=None):
@@ -325,7 +383,7 @@ def test_book_outline_without_an_outline_says_what_to_do():
 
 
 def test_read_section_pages_through_a_section_and_numbers_passages():
-    from core.agent.tools.books import ReadSectionTool
+    from bookmind.tools.books import ReadSectionTool
 
     ctx = books_ctx(StructuredSearcher())
     first = ReadSectionTool().run({"doc": "atomic", "section": 1}, ctx)
@@ -334,8 +392,26 @@ def test_read_section_pages_through_a_section_and_numbers_passages():
     assert "passage 6" in second.output and "part=3" not in second.output
 
 
+def test_read_section_pages_show_stable_chunk_ids():
+    from bookmind.tools.books import ReadSectionTool
+
+    res = ReadSectionTool().run({"doc": "atomic", "section": 1}, books_ctx(StructuredSearcher()))
+    assert "chunk_id=100" in res.output and "chunk_id=105" in res.output
+
+
+def test_book_outline_shows_chunk_id_when_the_outline_carries_one():
+    from bookmind.tools.books import BookOutlineTool
+
+    class WithIds(StructuredSearcher):
+        def outline(self, doc_id=None, title=None):
+            return [{"level": 1, "title": "บทที่ 1", "page": 3, "section": 1, "id": 55}]
+
+    res = BookOutlineTool().run({"doc": "atomic"}, books_ctx(WithIds()))
+    assert "[section=1]" in res.output and "chunk_id=55" in res.output
+
+
 def test_read_section_rejects_a_bad_section():
-    from core.agent.tools.books import ReadSectionTool
+    from bookmind.tools.books import ReadSectionTool
 
     res = ReadSectionTool().run({"doc": "atomic", "section": "abc"}, books_ctx())
     assert res.error and "integer" in res.output

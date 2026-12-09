@@ -5,8 +5,8 @@ import sys
 # Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.document_loader import DocumentLoader
-import config
+from bookmind.ingest.loader import DocumentLoader
+from bookmind import config
 
 def test_load():
     filepath = "/home/mikedev/BookMind/data/uploads/Aetox_Foundation_Document_v1.pdf"

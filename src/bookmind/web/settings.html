@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>ตั้งค่า | BookMind</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- Fonts never block the page: a slow font CDN must not hold the module script that draws the settings -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
+    <script src="/static/js/theme.js?v=3"></script>
+    <link rel="stylesheet" href="/static/css/theme.css?v=5">
+    <link rel="stylesheet" href="/static/css/rail.css?v=2">
+    <link rel="stylesheet" href="/static/css/settings.css?v=9">
+</head>
+<body class="settings-body">
+<div class="shell">
+    <aside class="rail" aria-label="เมนูตั้งค่า">
+        <div class="rail-head">
+            <a class="rail-brand" href="/" aria-label="BookMind กลับหน้าหลัก">
+                <svg class="ic"><use href="/static/icons.svg#i-book-open"></use></svg>
+                <span>BookMind</span>
+                <small id="railVersion">ตั้งค่า</small>
+            </a>
+            <label class="rail-search">
+                <svg class="ic"><use href="/static/icons.svg#i-search"></use></svg>
+                <input id="navSearch" type="text" placeholder="ค้นหาการตั้งค่า" aria-label="ค้นหาการตั้งค่า" autocomplete="off">
+                <kbd>Ctrl K</kbd>
+            </label>
+        </div>
+
+        <nav class="rail-nav" aria-label="หมวดการตั้งค่า">
+            <div id="railNav"></div>
+        </nav>
+
+        <div class="rail-foot">
+            <div class="rail-app" id="appNav"></div>
+            <div class="rail-theme">
+                <span>ธีม</span>
+                <div class="seg seg-icons" role="group" aria-label="ธีม">
+                    <button class="seg-btn" type="button" data-theme-set="light" aria-label="สว่าง" title="สว่าง"><svg class="ic"><use href="/static/icons.svg#i-sun"></use></svg></button>
+                    <button class="seg-btn" type="button" data-theme-set="dark" aria-label="มืด" title="มืด"><svg class="ic"><use href="/static/icons.svg#i-moon"></use></svg></button>
+                    <button class="seg-btn" type="button" data-theme-set="system" aria-label="ตามระบบ" title="ตามระบบ"><svg class="ic"><use href="/static/icons.svg#i-monitor"></use></svg></button>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <div class="main">
+        <header class="topbar">
+            <div class="topbar-inner">
+                <a class="btn btn-ghost btn-sm back-link" href="/" aria-label="กลับหน้าหลัก">
+                    <svg class="ic"><use href="/static/icons.svg#i-chevron-left"></use></svg>
+                    <span>กลับหน้าหลัก</span>
+                </a>
+                <div class="crumb"><b>ตั้งค่า</b><span id="crumb">ภาพรวม</span></div>
+                <div class="save-state saved" id="saveState" role="status" aria-live="polite">
+                    <span class="dot"></span><span id="saveStateText">บันทึกแล้ว</span>
+                </div>
+            </div>
+        </header>
+
+        <main class="content" id="view" tabindex="-1">
+            <p class="empty">กำลังโหลดการตั้งค่า…</p>
+        </main>
+    </div>
+</div>
+
+<div class="savebar" id="savebar" role="region" aria-label="การเปลี่ยนแปลงที่ยังไม่บันทึก">
+    <span class="msg">
+        <svg class="ic"><use href="/static/icons.svg#i-info"></use></svg>
+        มีการเปลี่ยนแปลง <b id="dirtyCount">1 รายการ</b>
+    </span>
+    <span class="spacer"></span>
+    <button class="btn btn-ghost btn-sm" type="button" id="discardBtn">ยกเลิก</button>
+    <button class="btn btn-primary btn-sm" type="button" id="saveBtn">บันทึก</button>
+</div>
+
+<div id="modalRoot"></div>
+
+<script type="module" src="/static/js/rail.js?v=2"></script>
+<script type="module" src="/static/js/settings.js?v=9"></script>
+</body>
+</html>

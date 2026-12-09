@@ -9,7 +9,7 @@ python-dotenv
 # RAG & Vector Search
 sentence-transformers>=2.7      # Qwen3-VL-Embedding needs >=5.4
 transformers>=4.51
-faiss-cpu
+qdrant-client>=1.9
 rank-bm25
 pythainlp
 torch
@@ -34,8 +34,6 @@ trafilatura
 # Utilities
 tqdm
 
-# Discord bot (optional)
-discord.py
 
 # Tests
 pytest

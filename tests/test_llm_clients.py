@@ -17,12 +17,12 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.key_manager import KeyManager
-from core.llm.anthropic_messages.client import AnthropicMessagesClient
-from core.llm.openai_chat.client import OpenAIChatClient
-from core.llm.openai_responses.client import OpenAIResponsesClient
-from core.llm.shared.tool_stream import LLMError
-from core.llm.shared.types import Message, ToolCall, ToolSpec
+from bookmind.platform.key_manager import KeyManager
+from bookmind.providers.anthropic_messages.client import AnthropicMessagesClient
+from bookmind.providers.openai_chat.client import OpenAIChatClient
+from bookmind.providers.openai_responses.client import OpenAIResponsesClient
+from bookmind.providers.shared.tool_stream import LLMError
+from bookmind.providers.shared.types import Message, ToolCall, ToolSpec
 
 TOOL = ToolSpec(
     name="search_books",

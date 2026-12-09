@@ -20,8 +20,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.ingest import available_parsers, create_ocr, create_parser
-from core.ingest.types import TEXT_PAGE_MIN  # noqa: F401  (documents the "has text" rule)
+from bookmind.ingest import available_parsers, create_ocr, create_parser
+from bookmind.ingest.types import TEXT_PAGE_MIN  # noqa: F401  (documents the "has text" rule)
 
 THAI_FIRST, THAI_LAST = "\u0e00", "\u0e7f"
 

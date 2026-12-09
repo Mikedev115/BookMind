@@ -5,8 +5,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import config
-from rag_searcher import RAGSearcher
+from bookmind import config
+from bookmind.rag.service import RAGSearcher
 
 # ──────────────────────────────────────────────
 # Predefined test queries (add/remove as needed)
@@ -47,11 +47,11 @@ def main():
     parser.add_argument("--top_k", type=int, default=config.TOP_K_DISPLAY, help="Results per query")
     args = parser.parse_args()
 
-    # Verify index
-    index_path = os.path.join(config.STORAGE_DIR, f"{config.INDEX_NAME}.faiss")
-    if not os.path.exists(index_path):
+    # Verify index (the marker names the Qdrant collection)
+    marker = os.path.join(config.STORAGE_DIR, f"{config.INDEX_NAME}.store.json")
+    if not os.path.exists(marker):
         print("❌ Index not found! Please build it first:")
-        print("   python3 build_index.py")
+        print("   bookmind index")
         return
 
     # Load searcher

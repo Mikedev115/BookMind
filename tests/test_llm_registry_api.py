@@ -16,12 +16,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import core.database as database
-from core.llm import manager as manager_mod
-from core.llm.manager import LLMManager
-from core.llm.registry import PRESETS, ProviderRegistry
-from core.llm.shared.tool_stream import LLMError
-from core.llm.shared.types import Message, ToolSpec
+import bookmind.platform.db as database
+from bookmind.providers import manager as manager_mod
+from bookmind.providers.manager import LLMManager
+from bookmind.providers.registry import PRESETS, ProviderRegistry
+from bookmind.providers.shared.tool_stream import LLMError
+from bookmind.providers.shared.types import Message, ToolSpec
 from test_llm_clients import stub  # noqa: F401  (fixture)
 
 SECRET = "sk-super-secret-key-999"
@@ -36,7 +36,7 @@ def env(tmp_path, monkeypatch, stub):  # noqa: F811
     db = database.Database()
     mgr = LLMManager(ProviderRegistry(db=db))
     monkeypatch.setattr(manager_mod, "llm_manager", mgr)
-    from api.routes import providers
+    from bookmind.api.routes import providers
     app = FastAPI()
     app.include_router(providers.router)
     return mgr, TestClient(app), stub
@@ -172,9 +172,9 @@ def test_manager_unknown_or_disabled_provider(env):
 
 def test_each_api_format_is_routed_to_its_client(env):
     mgr, client, stub = env
-    from core.llm.anthropic_messages.client import AnthropicMessagesClient
-    from core.llm.openai_chat.client import OpenAIChatClient
-    from core.llm.openai_responses.client import OpenAIResponsesClient
+    from bookmind.providers.anthropic_messages.client import AnthropicMessagesClient
+    from bookmind.providers.openai_chat.client import OpenAIChatClient
+    from bookmind.providers.openai_responses.client import OpenAIResponsesClient
     for fmt, cls in [("openai-chat", OpenAIChatClient), ("openai-responses", OpenAIResponsesClient), ("anthropic-messages", AnthropicMessagesClient)]:
         create_custom(client, stub, id=f"p-{fmt}", api_format=fmt)
         assert type(mgr._client(f"p-{fmt}", "m")) is cls
@@ -182,8 +182,8 @@ def test_each_api_format_is_routed_to_its_client(env):
 
 def test_builtin_clients(env):
     mgr, client, stub = env
-    from core.llm.llamacpp.client import LlamaCppClient
-    from core.llm.ollama.client import OllamaClient
+    from bookmind.providers.llamacpp.client import LlamaCppClient
+    from bookmind.providers.ollama.client import OllamaClient
     client.post("/api/providers", json={"id": "llamacpp", "base_url": "http://127.0.0.1:9999"})
     c = mgr._client("llamacpp")
     assert isinstance(c, LlamaCppClient) and c.cfg.port == 9999 and c.model_name  # ชื่อโมเดล floor ของ llama-server

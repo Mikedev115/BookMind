@@ -15,10 +15,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import config
-from api.routes import rag_models
-from core.retrieval import local_models
-from core.retrieval.index_meta import IndexPaths
+from bookmind import config
+from bookmind.api.routes import rag_models
+from bookmind.rag import local_models
+from bookmind.rag.index_meta import IndexPaths
 
 
 def make_hf_model(cache, org_name, files=("config.json",), blob=b"x" * 2048):
@@ -113,7 +113,8 @@ def test_api_reports_what_is_really_used_and_what_is_installed(env):
 def test_api_flags_an_index_built_with_another_embedding_model(env):
     paths = IndexPaths(config.STORAGE_DIR, config.INDEX_NAME)
     os.makedirs(paths.storage_dir)
-    open(paths.faiss, "wb").close()
+    with open(paths.store, "w") as f:
+        json.dump({"kind": "qdrant", "collection": "other_model_1024", "dimension": 1024}, f)
     with open(paths.meta, "w") as f:
         json.dump({"embedding": {"model": "intfloat/multilingual-e5-large", "dimension": 1024}, "chunks": 9}, f)
     r = env.client.get("/api/rag-models").json()

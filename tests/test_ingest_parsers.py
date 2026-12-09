@@ -12,13 +12,13 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-import config
-from core.document_loader import DocumentLoader
-from core.ingest import Block, ParsedDocument, Parser, parse, to_plain_text
-from core.ingest import cache as parse_cache
-from core.ingest.adapters import docling_parser, pymupdf_parser, tesseract_ocr, typhoon_ocr
-from core.ingest.registry import (available_parsers, create_ocr, create_parser, register_parser)
-from core.ingest.router import needs_ocr, pick_parser
+from bookmind import config
+from bookmind.ingest.loader import DocumentLoader
+from bookmind.ingest import Block, ParsedDocument, Parser, parse, to_plain_text
+from bookmind.ingest import cache as parse_cache
+from bookmind.ingest.adapters import docling_parser, pymupdf_parser, tesseract_ocr, typhoon_ocr
+from bookmind.ingest.registry import (available_parsers, create_ocr, create_parser, register_parser)
+from bookmind.ingest.router import needs_ocr, pick_parser
 
 
 def make_pdf(tmp_path, text="BookMind parity check", name="sample.pdf"):
@@ -89,7 +89,7 @@ def test_pymupdf_plain_matches_the_old_loader(tmp_path):
 
 def test_chunks_from_a_pdf_are_identical_to_the_old_text_path(tmp_path):
     """P1's done-test: switching PDF reading to the parser slot must not move a single chunk."""
-    from rag_creator import TextChunker
+    from bookmind.rag.creator import TextChunker
 
     pdf = make_pdf(tmp_path, "ย่อหน้าหนึ่งของหนังสือที่ยาวพอจะถูกตัดเป็นหลายช่วง " * 12)
     chunker = TextChunker()
@@ -100,8 +100,8 @@ def test_chunks_from_a_pdf_are_identical_to_the_old_text_path(tmp_path):
 
 
 def test_provenance_meta_keeps_only_documents_in_the_index():
-    from core.retrieval.index_meta import ChunkDocs
-    from rag_creator import RAGCreator
+    from bookmind.rag.index_meta import ChunkDocs
+    from bookmind.rag.creator import RAGCreator
 
     creator = RAGCreator.__new__(RAGCreator)          # meta bookkeeping needs no embedder
     creator.parse_provenance = {"A": {"parser": "docling"}, "Deleted": {"parser": "pymupdf"}}
