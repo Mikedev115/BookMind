@@ -152,3 +152,11 @@ bookmind eval retrieval                      # วัดคุณภาพ retri
 
 - Windows + Ollama ใน WSL: [docs/DEVELOPER_OLLAMA_FIX.md](docs/DEVELOPER_OLLAMA_FIX.md)
 - ชุดคำถามทดสอบระบบ: [docs/ชุดคำถามจำลองเพื่อทดสอบระบบ.md](docs/ชุดคำถามจำลองเพื่อทดสอบระบบ.md)
+
+## การมีส่วนร่วม · ความปลอดภัย · สัญญาอนุญาต
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — ตั้งเครื่อง รันเทสต์ กติกาโค้ดและคอมมิต
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — กติกาชุมชน (Contributor Covenant 2.1)
+- [SECURITY.md](SECURITY.md) — แจ้งช่องโหว่แบบส่วนตัว
+- [CHANGELOG.md](CHANGELOG.md) — สิ่งที่เปลี่ยนในแต่ละรุ่น
+- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) — ไลเซนส์ของ dependency (PyMuPDF เป็น AGPL — อ่านก่อนแจกไบนารี)
