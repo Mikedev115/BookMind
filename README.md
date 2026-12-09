@@ -15,10 +15,10 @@
 
 ```mermaid
 graph TD
-    WEB[Web UI] <--SSE--> API[FastAPI /api]
-    EXT[เอเจนภายนอก] <--HTTP--> V1["/v1: search·books·chunks·ask"]
-    EXT <--JSON-RPC--> MCP[POST /mcp · bookmind mcp stdio]
-    CLI[bookmind ask/books/index] <--HTTP หรือ --local--> API
+    API[FastAPI /api] -->|SSE| WEB[Web UI]
+    EXT[เอเจนภายนอก] -->|HTTP| V1["/v1: search·books·chunks·ask"]
+    EXT -->|JSON-RPC| MCP[POST /mcp · bookmind mcp stdio]
+    CLI[bookmind ask/books/index] -->|HTTP หรือ --local| API
     V1 --> TURN[turn/executor · approval]
     MCP --> V1
     API --> TURN
