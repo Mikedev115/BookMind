@@ -35,3 +35,5 @@ Thumbs.db
 # Tool output (screenshots and session artifacts from the local assistant)
 code/
 .aetox/
+# A mis-escaped Windows path can leave a file name starting with a backslash
+\\*
