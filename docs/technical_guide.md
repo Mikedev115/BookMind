@@ -55,7 +55,7 @@
 1. **Retrieval (ค้นหา):** ค้นหาข้อมูลที่เกี่ยวข้องจากฐานความรู้
 2. **Generation (สร้างคำตอบ):** ส่งข้อมูลที่ค้นเจอให้ LLM สรุปเป็นคำตอบ
 
-> ✅ **ระบบปัจจุบัน** ครบทั้ง Retrieval + Compression + Generation + Agentic RAG (v4.0)
+> ⚠️ **แบบของรุ่นก่อน (v4.0)** — ปัจจุบันคือ agent loop ที่เรียก tool ซ้ำได้ (`core/agent/`) ดู `docs/agent_loop.md`
 > Classic: HyDE → Hybrid Search → Adaptive Reranking → Sentence Compression → Gemini Generation → Web UI
 > 🧠 Agentic: Decompose → Multi-hop Search → Evaluate → Balanced Select → Compress → Generate
 
@@ -946,6 +946,8 @@ path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`)
 ---
 
 ## 15. Flow Chart — ภาพรวมทุกขั้นตอน
+
+> แผนภาพนี้วาดตาม pipeline รุ่นก่อน (คลัง `.jsonl` → e5-large + HyDE) — อ่านเป็นภาพรวมของ flow ได้ แต่การอ่านไฟล์จริงตอนนี้ผ่าน `core/ingest` (§2) และ Stage 0 (HyDE) ไม่มีแล้ว (§16)
 
 ### A. Index Building (ทำครั้งเดียว)
 
