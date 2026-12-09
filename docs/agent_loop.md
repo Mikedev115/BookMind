@@ -48,13 +48,17 @@ while True:
 
 | tool | ทำอะไร |
 |---|---|
-| `search_books` | ค้นคลังหนังสือ (hybrid keyword + semantic + rerank) คืน passage พร้อมเลข `[n]` |
-| `read_book` | อ่าน passage รอบ ๆ ผลที่เจอ (เอกสารเดียวกัน เรียงลำดับ) ด้วยเลข `[n]` |
-| `list_books` | รายชื่อเอกสารในคลัง |
+| `search_books` | ค้นคลังหนังสือ (hybrid keyword + semantic + rerank) คืน passage พร้อมเลข `[n]` · กรองด้วย `doc` (บางส่วนของชื่อเล่ม) หรือ `category` ได้ |
+| `read_book` | อ่าน passage รอบ ๆ เลข `[n]` ที่เจอแล้ว (เล่มเดิม เรียงลำดับ) — `before`/`after` สูงสุด 5 |
+| `list_books` | รายชื่อเอกสาร (ชื่อ · หมวด · จำนวน passage) กรองด้วย `filter` |
+| `book_outline` | สารบัญของเล่ม: ชื่อบท · หน้า · `section` id (แสดงสูงสุด 200 หัวข้อ) |
+| `read_section` | อ่านทีละตอนตาม `section` id — 6 passage ต่อครั้ง, ส่ง `part` 2, 3 … เพื่ออ่านต่อ |
 | `web_search` | ค้นเว็บด้วย `ddgs` — ไล่หลาย backend, fan-out ≤ 2 คำค้นแล้ว merge, กรองโดเมน, pacing gate + cooldown 5 นาทีเมื่อโดน rate limit |
 | `web_fetch` | อ่านหน้าเว็บเป็น markdown ทีละ 8,000 ตัวอักษร + `offset` + `find`, cache 15 นาที, กัน SSRF |
 | `read_attachment` | อ่านไฟล์ที่ผู้ใช้แนบ (เฉพาะตอนมีไฟล์แนบ) |
 | `read_output` | อ่านผลลัพธ์ที่ถูก spill ลงไฟล์ |
+
+`book_outline`/`read_section` ใช้ได้เพราะ index จำ section ของแต่ละ chunk (heading จาก parser หรือ bookmark ของ PDF) — index ที่สร้างก่อนมี section id ยังค้นได้ปกติ แต่ `book_outline` จะว่างจนกว่าจะ re-index
 
 `web_search`/`web_fetch` เปิดเมื่อผู้ใช้กดปุ่มเว็บ
 

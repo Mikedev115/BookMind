@@ -88,7 +88,7 @@ python web_server.py           # http://localhost:8081
 |---|---|
 | `search_books` | ค้นคลัง (keyword + semantic + rerank) คืน passage พร้อมเลข `[n]` · กรองด้วย `doc` (ชื่อเล่ม) หรือ `category` ได้ |
 | `read_book` | อ่าน passage รอบ ๆ ผลที่เจอ |
-| `list_books` | รายชื่อเอกสารในคลัง (มี doc id ให้ส่งต่อ) |
+| `list_books` | รายชื่อเอกสารในคลัง (ชื่อ · หมวด · จำนวน passage) กรองด้วย `filter` |
 | `book_outline` | สารบัญของเล่ม: ชื่อบท · หน้า · section id |
 | `read_section` | อ่านทีละตอนตาม section id (~6 passage ต่อครั้ง) |
 | `web_search` | ค้นเว็บ (`ddgs`, หลาย backend, กรองโดเมน, กัน rate limit) — เปิดด้วยปุ่มเว็บ |
@@ -114,12 +114,15 @@ rag_creator.py    chunking + embedding + เขียน FAISS/BM25 index
 rag_searcher.py   facade ของชั้น RAG (ใช้โดย tool ค้นหนังสือ)
 core/              ingestor (อัปโหลด/ลบเอกสารลงดัชนี), database (SQLite), library (ที่เก็บ uploads/tmp),
                   document_loader, key_manager
+core/ingest/      ตัวอ่านไฟล์ (parser slot: pymupdf / docling), OCR (typhoon / tesseract), parse cache
+core/eval/        golden set + metrics (hit@k, doc_coverage, MRR)
 core/agent/       agent loop, guards, spill, prompts, tools/, runner
 core/llm/         registry ผู้ให้บริการ + manager + client (openai-chat / openai-responses / anthropic / llama.cpp / ollama)
 core/retrieval/   embedder, reranker, BM25, tokenizer, index meta, pipeline
 services/ api/    chat service, persona service, SSE, routes (chat, admin, providers, rag_models)
 web/              หน้าเว็บ (แชต, settings, admin, providers) + web/static (css, js)
-scripts/          เครื่องมือดูแลข้อมูล (rebuild, migrate, inspect)
+scripts/          เครื่องมือดูแลและวัดผล (rebuild, migrate, inspect, eval_retrieval, eval_sweep, eval_parsers)
+eval/             ชุดคำถามมาตรฐาน (golden.jsonl) + README อธิบายตัวเลข
 tests/            pytest (ไม่ต้องใช้โมเดลหรือเครือข่ายจริง)
 ```
 

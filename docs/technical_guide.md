@@ -1,14 +1,16 @@
-> ⚠️ **หมายเหตุ (v5.0):** เอกสารนี้เขียนสำหรับสถาปัตยกรรมรุ่นก่อน (pipeline แบบ HyDE → ค้น → ตอบครั้งเดียว, Agentic แบบ decompose/evaluate,
+> ⚠️ **หมายเหตุ (v5.0):** เอกสารนี้เขียนขึ้นในสมัยสถาปัตยกรรมรุ่นก่อนเป็นหลัก (pipeline แบบ HyDE → ค้น → ตอบครั้งเดียว, Agentic แบบ decompose/evaluate,
 > Sentence Compression, Gemini/Groq แบบ SDK) ซึ่ง **ถูกแทนที่แล้ว** ด้วย agent loop แบบเรียก tool ซ้ำได้ — ดู [agent_loop.md](agent_loop.md) และ [README](../README.md)
 > ส่วนที่ยังใช้ได้: โครงสร้างข้อมูล/การ chunk, Hybrid search (Dense + BM25), Reranking, การจัดการเอกสาร (Admin). ส่วนที่ล้าสมัย: HyDE, Query Decomposer, Evaluator, Sentence Compression, Web search แบบ `duckduckgo_search`.
-> อัปเดตให้ตรงกับโค้ดแล้ว: หัวข้อ "โครงสร้างไฟล์และหน้าที่" และ "Configuration / ค่าตั้ง" ทุกที่ รวมถึงจุดที่อ้างถึงฟังก์ชันของ retrieval (การอ่าน .jsonl, tokenizer, hybrid merge, adaptive rerank) — **ไม่มีไฟล์ `core/config.py` ในโปรเจกต์นี้**. หัวข้อ HyDE, LLM Generation แบบ Gemini/Groq, Sentence Compression, Agentic RAG และ Conversation Memory ยังบรรยายของรุ่นก่อน — อ่านเป็นประวัติ ไม่ใช่คำอธิบายโค้ดที่รันอยู่
+> ตรวจกับโค้ดที่รันอยู่ ณ 9 ธ.ค. 2026 (คอมมิต `9918d95`): §2 การอ่านไฟล์, §11 โครงสร้างไฟล์ และ §12 Configuration ตรงกับ `config.py` จริง — **ไม่มีไฟล์ `core/config.py` ในโปรเจกต์นี้** · หัวข้อที่ติดป้าย "ของรุ่นก่อน" (§8.1, §16, §17, §20–§21, §26) บรรยายดีไซน์ที่ไม่ได้อยู่ในโค้ดปัจจุบัน และอ้าง `core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`, `core/evaluator.py` ซึ่งไม่มีอยู่ในโปรเจกต์ — อ่านเป็นประวัติ
 
 # 📘 เอกสารอธิบายระบบ RAG อย่างละเอียด
 # RAG System — Technical Documentation (v4.1)
 **Developed by [Aetox.dev](https://aetox.dev)**
 
-> เอกสารฉบับนี้อธิบายการทำงานของระบบ RAG (Retrieval-Augmented Generation) **แบบ End-to-End** ทุกขั้นตอน
-> ครอบคลุมตั้งแต่ Query Transform (HyDE), Hybrid Search, Adaptive Reranking, **✂️ Sentence-Level Context Compression**, LLM Generation (Gemini), **🧠 Agentic RAG** (Query Decomposition + Multi-hop Retrieval), **🌐 Web Search (Exclusive Pipeline)** จนถึง Web UI
+> เอกสารฉบับนี้อธิบายระบบ RAG (Retrieval-Augmented Generation) **แบบ End-to-End** ตั้งแต่การอ่านไฟล์
+> (parser slot + OCR), Chunking, Embedding, Hybrid Search, Adaptive Reranking, การวัดคุณภาพ retrieval,
+> agent loop (`core/agent/`) จนถึง Web UI · หัวข้อที่ขึ้นต้นว่า "**ของรุ่นก่อน**" หรือ
+> "**ไม่มีในโค้ดปัจจุบัน**" เป็นประวัติของดีไซน์เดิม ไม่ใช่คำอธิบายโค้ดที่รันอยู่
 
 ---
 
@@ -22,23 +24,25 @@
 6. [BM25 — Keyword Search](#6-bm25--keyword-search)
 7. [Hybrid Search — การค้นหาแบบผสม](#7-hybrid-search--การค้นหาแบบผสม)
 8. [Reranker + Adaptive Reranking — การจัดอันดับซ้ำอัจฉริยะ](#8-reranker--adaptive-reranking--การจัดอันดับซ้ำอัจฉริยะ)
-8.1 [Sentence-Level Context Compression — การบีบอัดระดับประโยค](#81-sentence-level-context-compression--การบีบอัดระดับประโยค)
+8.1. [Sentence-Level Context Compression — การบีบอัดระดับประโยค (NEW v4.0)](#81-sentence-level-context-compression--การบีบอัดระดับประโยค-new-v40)
 9. [Search Pipeline แบบเต็ม](#9-search-pipeline-แบบเต็ม)
-10. [HyDE — Query Transform](#10-hyde--query-transform)
-11. [LLM Generation — Gemini](#11-llm-generation--gemini)
-12. [Core Package — API Keys & Modules](#12-core-package--api-keys--modules)
-13. [Web UI — FastAPI + SSE](#13-web-ui--fastapi--sse)
-14. [โครงสร้างไฟล์และหน้าที่](#14-โครงสร้างไฟล์และหน้าที่)
-15. [Configuration — การตั้งค่า](#15-configuration--การตั้งค่า)
-16. [ทรัพยากรที่ใช้ (VRAM/RAM)](#16-ทรัพยากรที่ใช้-vramram)
-17. [ข้อมูลโมเดล AI](#17-ข้อมูลโมเดล-ai)
-18. [Flow Chart — ภาพรวมทุกขั้นตอน](#18-flow-chart--ภาพรวมทุกขั้นตอน)
-19. [🧠 Agentic RAG — Multi-hop Retrieval](#19-agentic-rag--multi-hop-retrieval)
-20. [🎭 Persona Management System](#20-persona-management-system)
-21. [🌐 Web Search (DuckDuckGo)](#21-web-search-duckduckgo)
-22. [📄 File Upload (In-memory Document Loader)](#22-file-upload-in-memory-document-loader)
-23. [🔀 Mutually Exclusive Pipeline (Architecture)](#23-mutually-exclusive-pipeline-architecture)
-24. [🧠 Conversation Memory & Heuristic Fast-Path](#24-conversation-memory--heuristic-fast-path)
+10. [วัดคุณภาพ retrieval — ใช้ตัวเลข ไม่ใช่ความรู้สึก](#10-วัดคุณภาพ-retrieval--ใช้ตัวเลข-ไม่ใช่ความรู้สึก)
+11. [โครงสร้างไฟล์และหน้าที่ (Modular Design)](#11-โครงสร้างไฟล์และหน้าที่-modular-design)
+12. [Configuration — การตั้งค่า](#12-configuration--การตั้งค่า)
+13. [ทรัพยากรที่ใช้ (VRAM/RAM)](#13-ทรัพยากรที่ใช้-vramram)
+14. [ข้อมูลโมเดล AI](#14-ข้อมูลโมเดล-ai)
+15. [Flow Chart — ภาพรวมทุกขั้นตอน](#15-flow-chart--ภาพรวมทุกขั้นตอน)
+16. [HyDE — Query Transform](#16-hyde--query-transform)
+17. [Multi-Provider LLM Generation — Gemini, Ollama, Groq](#17-multi-provider-llm-generation--gemini-ollama-groq)
+18. [Core Package — API Keys & Modules](#18-core-package--api-keys--modules)
+19. [Web UI — FastAPI + SSE](#19-web-ui--fastapi--sse)
+20. [🧠 Agentic RAG — Multi-hop Retrieval](#20--agentic-rag--multi-hop-retrieval)
+21. [🧠 Agentic RAG — Multi-hop Retrieval (Modular)](#21--agentic-rag--multi-hop-retrieval-modular)
+22. [🎭 Persona Management System](#22--persona-management-system)
+23. [🌐 Web Search (DuckDuckGo)](#23--web-search-duckduckgo)
+24. [📄 File Upload (In-memory Document Loader)](#24--file-upload-in-memory-document-loader)
+25. [🔀 Mutually Exclusive Pipeline (Architecture)](#25--mutually-exclusive-pipeline-architecture)
+26. [🧠 Conversation Memory & Heuristic Fast-Path (v4.2)](#26--conversation-memory--heuristic-fast-path-v42)
 
 ---
 
@@ -70,37 +74,55 @@
 
 ### ข้อมูลต้นทาง
 
-ข้อมูลเก็บอยู่ในโฟลเดอร์ `data/` เป็นไฟล์ `.jsonl` (JSON Lines) หนึ่งบรรทัด = หนึ่งรายการ
+- `data/uploads/` — คลังจริง: ไฟล์ต้นฉบับตามที่ผู้ใช้อัปโหลด (PDF, DOCX, XLSX, PPTX, HTML, MD, TXT, JSON/JSONL)
+- `data/tmp/` — ไฟล์แนบในแชต (ล้างเมื่อเก่า)
+- `data/samples/` — ไฟล์ตัวอย่างสำหรับทดสอบตัวอ่าน
 
-**ตัวอย่างข้อมูล (.jsonl):**
-```json
-{
-  "book_title": "Atomic Habits",
-  "title": "กฎข้อที่ 1: ทำให้มันชัดเจน",
-  "content": "การสร้างนิสัยที่ดีเริ่มต้นจากการทำให้สิ่งกระตุ้นนั้นชัดเจน..."
-}
-```
+ระบบไม่แปลงทุกอย่างเป็น `.jsonl` ก่อน — เอกสารเข้าระบบตามฟอร์แมตเดิมของมัน
 
 ### ขั้นตอนการอ่านข้อมูล
 
 ```
-data/
-├── atomic_habits.jsonl     → อ่านทุกบรรทัด
-├── three_kingdoms.jsonl    → อ่านทุกบรรทัด
-├── rich_dad.jsonl          → อ่านทุกบรรทัด
-└── ... (120 ไฟล์)
+data/uploads/book.pdf ──► core/ingest: parse_file()  ──┐
+                          parser slot + OCR + cache     │  blocks + toc + provenance
+                                                         ├─► TextChunker (rag_creator.py) ─► index
+data/uploads/note.docx ─► DocumentLoader.load()  ──────┘
 ```
 
-**กระบวนการ:**
-1. วนอ่านทุกไฟล์ `.jsonl` ในโฟลเดอร์ `data/`
-2. แต่ละบรรทัด parse เป็น JSON
-3. ดึง 3 field มารวมกัน:
-   - `book_title` → แท็กชื่อหนังสือ เช่น `[Atomic Habits]`
-   - `title` → หัวข้อย่อย
-   - `content` → เนื้อหาหลัก
-4. ส่งเข้า Chunking pipeline
+**สองทางเข้า บรรจบที่ TextChunker ตัวเดียว:**
 
-**ไฟล์ที่เกี่ยวข้อง:** `core/document_loader.py` → `DocumentLoader._load_json()` (อ่าน .jsonl ทีละบรรทัด) · ตัวขับคือ `RAGCreator.build_and_save()` ใน `rag_creator.py` (เรียกผ่าน `build_index.py`)
+1. **PDF → parser slot (`core/ingest/`)** — `parse_file(path)` เลือกตัวอ่านตาม `PDF_PARSER` แล้วได้
+   `ParsedDocument` เป็นรายการ Block (heading / paragraph / table / list / code / figure / caption)
+   พร้อม `toc` และ `source` (parser, version, sha256, warnings)
+2. **ฟอร์แมตอื่น → `DocumentLoader`** — .docx / .xlsx / .pptx / .html / .md / .txt / .jsonl ใช้ตัวเดิมใน
+   `core/document_loader.py`; ทั้งสองทางส่งต่อให้ `TextChunker` ใน `rag_creator.py`
+
+**ไฟล์ที่เกี่ยวข้อง:** `core/ingest/router.py` → `parse_file()` (เลือก parser + cache + เตือนหน้าสแกน +
+fallback) · `core/ingest/registry.py` (ทะเบียน adapter — import ตอนใช้ครั้งแรก ไลบรารีที่ไม่ได้ติดตั้ง
+จึงไม่กระทบตอน start) · `core/ingest/adapters/` (`pymupdf_parser`, `docling_parser`, `tesseract_ocr`,
+`typhoon_ocr`) · `core/ingest/markdown.py` (blocks ↔ markdown) · ตัวขับคือ `RAGCreator.build_and_save()`
+(เรียกผ่าน `build_index.py`)
+
+### ตัวอ่านไฟล์ (parser slot)
+
+| ค่า `PDF_PARSER` | อ่านอย่างไร | ต้องติดตั้ง |
+|---|---|---|
+| `pymupdf` (ค่าเริ่มต้น) | เร็ว ได้ข้อความ + bookmark; ตารางออกมาเป็นข้อความแบน | มีอยู่แล้ว |
+| `docling` | ได้หัวข้อ ตาราง และ reading order | `pip install docling` |
+| `auto` | probe PDF ด้วย PyMuPDF ก่อน (ไม่ render) — หน้าส่วนใหญ่ไม่มีข้อความ → ใช้ `PDF_PARSER_FOR_SCAN` | — |
+
+- **`PDF_FALLBACK`** (ค่าเริ่มต้น `pymupdf`) — ใช้เมื่อ parser ที่เลือกไม่ได้ติดตั้ง หรืออ่านไม่ได้รับข้อความ
+  ระบบเขียน warning ลง `doc.source["warnings"]` ไม่ทำให้งานทั้งชุดพัง
+- **`OCR_ENGINE`** = `none` (ค่าเริ่มต้น) / `typhoon` / `tesseract` — ทำงานกับไฟล์ที่ `text_ratio`
+  ต่ำกว่า `OCR_MIN_TEXT_RATIO` (0.2) · `typhoon` คุยกับเซิร์ฟเวอร์ OpenAI-compatible ตาม
+  `TYPHOON_OCR_BASE_URL` โดยไม่โหลดโมเดลลงโปรเซสนี้
+- หน้า `/admin` บอกว่าแต่ละเล่มถูกอ่านด้วย parser ตัวไหน และสั่ง re-parse ได้
+
+### Parse cache — `storage/parse_cache/`
+
+ผลการอ่านเก็บเป็น JSON 1 ไฟล์ต่อ 1 คีย์: `sha256(เนื้อไฟล์) · parser+version · ocr+version · sha256(opts)`
+(`core/ingest/cache.py`) — ลอง parser หรือ OCR ตัวใหม่จึงไม่ต้อง embed ใหม่ทั้งคลัง; สลับกลับไปตัวเดิม
+เจอของเดิมทันที · index สร้างใหม่จาก cache ก็ต่อเมื่อสั่ง re-index · ปิดได้ด้วย `PARSE_CACHE=false`
 
 ---
 
@@ -108,7 +130,7 @@ data/
 
 ### ทำไมต้อง Chunk?
 
-Embedding model (e5-large) ทำงานได้ดีที่สุดกับข้อความขนาด **~500 ตัวอักษร** ถ้าข้อความยาวเกินไป:
+โมเดล embedding (ค่าเริ่มต้น Qwen3-Embedding-0.6B) ทำงานได้ดีที่สุดกับข้อความขนาด **~500 ตัวอักษร** ถ้าข้อความยาวเกินไป:
 - Model จะ "เฉลี่ย" ความหมายจนไม่ชัดเจน
 - ค้นหาไม่ตรงจุด (เจอเอกสารที่ "พอเกี่ยว" แต่ไม่ตรง)
 
@@ -195,6 +217,8 @@ Chunk 2:            [BBBB|CCCCCCCCCC]
 
 **ค่าตั้ง:** `config.py` → `CHUNK_SIZE = 500`, `CHUNK_OVERLAP = 100`
 
+**Section ของทุก chunk:** แต่ละ chunk จำ section ที่ตัวเองอยู่ — `heading_path` (เช่น "บทที่ 3 > กฎข้อที่ 1"), `section_id` (วิ่งต่อเนื่องภายในเล่ม), `page_from`/`page_to` (`rag_creator.py` → `TextChunker.chunk_blocks()`). PDF ที่มีแต่ bookmark ได้ section จาก สารบัญของ PyMuPDF (`_sections_from_toc()`) · สองค่านี้ทำให้ agent เรียก `book_outline` แล้วกระโดดไป `read_section` ได้ — index ที่สร้างก่อนมี section id ยังค้นได้ปกติ แต่สารบัญจะว่างจนกว่าจะ re-index
+
 ---
 
 ## 4. Embedding — การแปลงข้อความเป็น Vector
@@ -217,7 +241,11 @@ Chunk 2:            [BBBB|CCCCCCCCCC]
 "ราคาทองคำวันนี้"          → [-0.12, 0.95, ...] ─┘ ไกลมาก!
 ```
 
-### โมเดลที่ใช้: `intfloat/multilingual-e5-large`
+### โมเดลที่ใช้: `Qwen/Qwen3-Embedding-0.6B`
+
+ค่าเริ่มต้นจริงในโค้ด: `config.py` → `Qwen/Qwen3-Embedding-0.6B` (env `EMBEDDING_MODEL`; เปลี่ยนได้ที่ Settings → โมเดล RAG) · prefix ต่อตระกูลโมเดลจัดการใน `core/retrieval/embedder.py` · เปลี่ยนโมเดลแล้วต้อง rebuild index (ระบบเตือน ไม่พังเงียบ)
+
+**ตารางและ Deep Dive ด้านล่างเป็นของ `intfloat/multilingual-e5-large` ซึ่งเคยเป็นค่าเริ่มต้น — เก็บไว้เป็นประวัติ**
 
 | คุณสมบัติ | รายละเอียด |
 |-----------|-----------|
@@ -542,7 +570,11 @@ Bi-Encoder (Stage 1):              Cross-Encoder (Stage 2):
 - บริบทรอบข้างของคำ
 - ความสัมพันธ์ระหว่างคำถามกับเนื้อหา
 
-### โมเดลที่ใช้: `BAAI/bge-reranker-v2-m3`
+### โมเดลที่ใช้: `Qwen/Qwen3-Reranker-0.6B`
+
+ค่าเริ่มต้นจริงในโค้ด: `config.py` → `Qwen/Qwen3-Reranker-0.6B` (env `RERANKER_MODEL`) · ความยาวสูงสุด `RERANKER_MAX_LENGTH` (512) · จะ rerank หรือไม่ขึ้นกับ `RERANK_MODE` (`auto` / `always` / `never`)
+
+**ตารางด้านล่างเป็นของ `BAAI/bge-reranker-v2-m3` ซึ่งเคยเป็นค่าเริ่มต้น — เก็บไว้เป็นประวัติ**
 
 | คุณสมบัติ | รายละเอียด |
 |-----------|-----------|
@@ -616,6 +648,8 @@ Hybrid Merge Scores
 
 ## 8.1 Sentence-Level Context Compression — การบีบอัดระดับประโยค (NEW v4.0)
 
+> **ไม่มีในโค้ดปัจจุบัน** — บรรยายของรุ่นก่อน เก็บไว้เป็นประวัติ
+
 ### ทำไมต้องบีบอัด Context?
 ระบบ RAG ทั่วไปส่ง Chunk ดิบทั้งก้อนให้ Generator โมเดล ทำให้โมเดลได้รับ Context มากเกินไปและอาจตอบยาวเกินความจำเป็น ระบบจึงทำ Compression ก่อนถึงโมเดล โดยใช้ Infrastructure ที่มีอยู่แล้วทั้งหมด ไม่เพิ่ม API call หรือโหลดโมเดลใหม่
 
@@ -639,7 +673,7 @@ Hybrid Merge Scores
 User: "Atomic Habits สอนวิธีสร้างนิสัยอย่างไร"
 │
 ▼ Stage 1a: Dense Search (GPU)
-│  query → e5-large → query_vector
+│  query → โมเดล embedding (Qwen3-Embedding-0.6B) → query_vector
 │  query_vector × FAISS index → Top 10 (by cosine similarity)
 │  ⏱️ ~5ms
 │
@@ -651,7 +685,8 @@ User: "Atomic Habits สอนวิธีสร้างนิสัยอย�
 ▼ Stage 2: Score Merge
 │  Dense scores: normalize to 0-1, weight × 0.7
 │  BM25 scores:  normalize to 0-1, weight × 0.3
-│  merged = dense + bm25 → Top 10 unique candidates
+│  merged = dense + bm25 → Top 10 unique candidates  (HYBRID_MERGE: weighted / rrf)
+│  กรอง doc/category (ถ้าส่งมา) ตั้งแต่ Stage 1 — ก่อนถึงขั้นนี้
 │  ⏱️ ~0.1ms
 │
 ▼ Stage 3: Adaptive Reranking Decision
@@ -660,14 +695,16 @@ User: "Atomic Habits สอนวิธีสร้างนิสัยอย�
 │  │ gap > 0.15 → ⚡ Skip!   │  ← Fast mode (~15ms total)
 │  │ gap ≤ 0.15 → 🔬 Rerank │  ← Precision mode (~300ms)
 │  └──────────────────────────┘
-│  If Reranking: 10 pairs → bge-reranker-v2-m3.predict()
+│  If Reranking: 10 pairs → reranker (Qwen3-Reranker-0.6B).score()
 │  ⏱️ ~0ms (skip) or ~300ms (rerank)
 │
-▼ Stage 4: Sentence Compression (NEW v4.0)
-│  นำ chunk ที่ได้มาแยกเป็นประโยคย่อย
-│  กรองหยาบด้วย Embedding (Threshold 0.45)
-│  จัดเรียงละเอียดด้วย Reranker
-│  เลือก Top-N (5 สำหรับ Simple, 12 สำหรับ Complex)
+▼ Stage 3.5: Diversity cap (ถ้าตั้ง)
+│  DIVERSITY_MAX_PER_DOC > 0 → จำกัด passage ต่อเล่ม
+│  0 (ค่าเริ่มต้น) = ไม่จำกัด
+│
+▼ Stage 4: Threshold + metadata
+│  ตัดผลที่คะแนนต่ำกว่า RELEVANCE_THRESHOLD (0.15) — โหมด rrf ไม่ใช้ threshold
+│  ผลแต่ละชิ้นพก doc/title + section_id/page ไว้ให้ cite เป็น [n]
 │
 ▼ Output
 │  [1] (Score: 0.99) [Atomic Habits] สรุป: กุญแจสู่การเปลี่ยนแปลง...
@@ -677,9 +714,38 @@ User: "Atomic Habits สอนวิธีสร้างนิสัยอย�
 ⏱️ Total: ~60-150ms (clear) or ~400-600ms (ambiguous)
 ```
 
+> เวลา (ms) ในภาพนี้วัดจากคู่โมเดลรุ่นก่อน — ยังไม่ได้วัดซ้ำหลังเปลี่ยนเป็น Qwen3 0.6B
+
 ---
 
-## 10. โครงสร้างไฟล์และหน้าที่ (Modular Design)
+## 10. วัดคุณภาพ retrieval — ใช้ตัวเลข ไม่ใช่ความรู้สึก
+
+แก้ chunk / hybrid / rerank แล้ว "รู้สึกว่าดีขึ้น" ไม่ใช่หลักฐาน สามสคริปต์นี้ให้ตัวเลขที่เทียบข้ามรุ่นได้
+
+| เครื่องมือ | ทำอะไร |
+|---|---|
+| `scripts/eval_retrieval.py` | รัน `eval/golden.jsonl` กับ index ที่มีอยู่ พิมพ์ตารางรายเคส + สรุป (`--k`, `--limit`, `--json`, `--out`) |
+| `scripts/eval_sweep.py` | รัน golden set หลาย policy (`HYBRID_MERGE` × `RERANK_MODE`) ออกมาเป็นตารางเดียว — ใช้ตัดสินว่าจะเปลี่ยนค่าเริ่มต้นไหม |
+| `scripts/eval_parsers.py` | เทียบตัวอ่าน/OCR บนไฟล์ชุดเดียวกัน: หน้า, ตัวอักษร, สัดส่วนภาษาไทย, จำนวนหัวข้อ/ตาราง, วินาทีต่อหน้า |
+
+**ตัวเลขที่วัด** (`core/eval/metrics.py`):
+
+| ค่า | ความหมาย |
+|---|---|
+| `hit@k` | มีเล่มที่คำตอบต้องอ้างถึงโผล่ใน top-k ไหม |
+| `doc_coverage` | สัดส่วนของเล่มที่ต้องอ้างถึงซึ่งโผล่ใน top-k (คำถามเปรียบเทียบมี 2–3 เล่ม) |
+| `MRR` | 1/อันดับของผลแรกที่มาจากเล่มที่ถูก |
+| `term_hit` | มีคำสำคัญอย่างน้อยหนึ่งคำใน top-k ไหม (ตัวช่วย ไม่ใช่เกณฑ์ตัดสิน) |
+
+`eval/golden.jsonl` 1 บรรทัด = 1 เคส `{"id","question","expected_docs":[...],"expected_terms":[...]}` —
+`expected_docs` เทียบกับชื่อเล่มแบบ substring ไม่สนตัวพิมพ์ ต้องปรับให้ตรงชื่อไฟล์จริงใน `data/uploads/`
+ไม่งั้น hit เป็น 0 ทั้งที่ retrieval ทำงานถูก · หลักที่ควรยึด: เก็บผลก่อนแก้ (`--out storage/eval/before.json`)
+แล้วเทียบกับหลังแก้, เปลี่ยนทีละอย่าง, ตัวเลขแย่ลง = ย้อนกลับ ไม่ใช่ปรับธรেশโฮลด์ให้ดูดี —
+รายละเอียดใน `eval/README.md`
+
+---
+
+## 11. โครงสร้างไฟล์และหน้าที่ (Modular Design)
 
 ระบบถูกออกแบบใหม่เป็น **Modular & Service-Oriented Architecture** เพื่อแยกความรับผิดชอบ (Separation of Concerns) ให้ชัดเจน:
 
@@ -691,6 +757,8 @@ BookMind/
 ├── rag_creator.py          🔨 Index Builder: chunking + embedding + เขียน FAISS/BM25 index
 ├── rag_searcher.py         🔍 Facade ของชั้น RAG: RAGSearcher (load index, search, neighbors)
 ├── build_index.py          ▶️  CLI: สร้าง/rebuild index จาก data/uploads
+├── discord_bot.py          💬 บอท Discord → /api/ask
+├── run_all.sh              🚀 รันเว็บ (+ Discord bot ถ้าตั้ง DISCORD_TOKEN)
 │
 ├── api/                    🌐 API Layer (Interface)
 │   ├── routes/             📄 Routers: chat, admin, providers, rag_models
@@ -706,6 +774,7 @@ BookMind/
 │   │   ├── tokenizer.py    ตัดคำไทย/อังกฤษ (thai-newmm / char-ngram / simple)
 │   │   ├── base_search.py  Dense search + normalize_scores / hybrid_merge
 │   │   ├── keyword.py      BM25Retriever
+│   │   ├── embedder.py      โหลดโมเดล embedding + prefix ตามตระกูลโมเดล
 │   │   ├── reranker.py     should_rerank + CrossEncoderReranker
 │   │   ├── index_meta.py   layout ของไฟล์ index + ตรวจความเข้ากันของ embedding
 │   │   └── pipeline.py     ควบคุมลำดับการค้นหา (Dense + BM25 + Rerank)
@@ -720,8 +789,16 @@ BookMind/
 │   ├── key_manager.py      🔑 จัดการ API Keys แบบ Round-robin
 │   ├── database.py         💾 SQLite: chats, messages, settings, documents, providers
 │   ├── ingestor.py         📥 อัปโหลด/ลบเอกสาร ให้ index, ไฟล์ และ DB ตรงกัน
+│   ├── ingest/             📥 ตัวอ่านไฟล์: router, registry, cache, markdown, types
+│   │   └── adapters/       pymupdf_parser · docling_parser · tesseract_ocr · typhoon_ocr
+│   ├── eval/               📊 golden set + metrics (hit@k, doc_coverage, MRR)
 │   ├── library.py          📂 ที่อยู่ของไฟล์: data/uploads (คลัง) · data/tmp (ไฟล์แนบแชต)
 │   └── document_loader.py  📄 รองรับการโหลดไฟล์หลากหลายฟอร์แมต
+│
+├── scripts/                🧪 CLI วัด/ซ่อม: eval_retrieval · eval_sweep · eval_parsers · search_cli
+├── eval/                   📋 golden.jsonl + README (ชุดคำถามมาตรฐาน)
+│
+├── storage/                💾 index (faiss/pkl/json) · parse_cache/ · eval/
 │
 └── web/                    🎨 Frontend: HTML + static/css + static/js (Dark Theme)
 ```
@@ -748,39 +825,49 @@ graph LR
 
 ---
 
-## 11. Configuration — การตั้งค่า
+## 12. Configuration — การตั้งค่า
 
-ทุก setting อยู่ใน `config.py` — แก้ที่เดียว มีผลทั้งระบบ:
+ค่า config อยู่ใน `config.py` ที่เดียว อ่านผ่าน `__getattr__` (ไม่มีคลาส Singleton และ **ไม่มีไฟล์
+`core/config.py`**) ลำดับเดียวกันทุกค่า: **DB (หน้า Settings) → env → default** — ค่าว่างถือว่า "ไม่ได้ตั้ง"
 
-```python
-# === Paths ===
-BASE_DIR     = os.path.dirname(os.path.abspath(__file__))   # ตามที่โปรเจกต์อยู่จริง
-DATA_DIR     = os.path.join(BASE_DIR, "data")
-STORAGE_DIR  = os.path.join(BASE_DIR, "storage")
+### 1) ค่าปรับ retrieval — `_DEFAULTS`
 
-# === Models ===
-MODEL_EMBEDDING = ".../intfloat-multilingual-e5-large"   # Bi-Encoder
-MODEL_RERANKER  = ".../BAAI-bge-reranker-v2-m3"          # Cross-Encoder
+| ชื่อ | ค่าเริ่มต้น | ความหมาย |
+|---|---|---|
+| `CHUNK_SIZE` | 500 | ตัวอักษรต่อ chunk |
+| `CHUNK_OVERLAP` | 100 | ส่วนซ้ำระหว่าง chunk |
+| `HYBRID_DENSE_WEIGHT` | 0.7 | น้ำหนัก dense ตอน merge แบบ weighted |
+| `HYBRID_BM25_WEIGHT` | 0.3 | น้ำหนัก BM25 |
+| `RERANK_SCORE_GAP` | 0.15 | ช่องว่างคะแนนที่ทำให้ข้าม reranker (โหมด `auto`) |
+| `TOP_K_RETRIEVAL` | 10 | จำนวน candidate ก่อน rerank |
+| `TOP_K_DISPLAY` | 5 | จำนวนผลลัพธ์สุดท้าย |
+| `RELEVANCE_THRESHOLD` | 0.15 | คะแนนต่ำกว่านี้ถูกตัดออก |
+| `BATCH_SIZE` | 32 | batch ตอน embed |
 
-# === Index ===
-INDEX_NAME = "RAG_system"
+### 2) ค่าที่ปรับได้จากหน้า Settings — `_MANAGED`
 
-# === Chunking ===
-CHUNK_SIZE    = 500    # ตัวอักษรต่อ chunk
-CHUNK_OVERLAP = 100    # ส่วนซ้ำระหว่าง chunk
+แต่ละคีย์ประกาศเป็น `(db key, env var, default, caster)`; `resolve_managed_with_source()` คืนค่า
+พร้อมที่มา (`db` / `env` / `default`) ซึ่งหน้า Settings ใช้แสดงว่าใครเป็นคนตั้ง
 
-# === Hybrid Search ===
-HYBRID_DENSE_WEIGHT = 0.7    # น้ำหนัก Dense (semantic)
-HYBRID_BM25_WEIGHT  = 0.3    # น้ำหนัก BM25 (keyword)
+| ตั้งอะไร | env var | ค่าเริ่มต้น |
+|---|---|---|
+| โมเดล embedding | `EMBEDDING_MODEL` | `Qwen/Qwen3-Embedding-0.6B` |
+| โมเดล reranker | `RERANKER_MODEL` | `Qwen/Qwen3-Reranker-0.6B` |
+| device และ VRAM | `RAG_DEVICE` · `MIN_FREE_VRAM_GB` | `auto` · `2.0` |
+| keyword slot | `KEYWORD_RETRIEVER` · `BM25_VARIANT` · `BM25_K1` · `BM25_B` · `KEYWORD_TOKENIZER` | `bm25` · `okapi` · `1.5` · `0.75` · `thai-newmm` ถ้าติด pythainlp ไม่งั้น `char-ngram` |
+| การรวมผล | `HYBRID_MERGE` (`weighted` / `rrf`) · `RRF_K` | `weighted` · `60` |
+| การ rerank | `RERANK_MODE` (`auto` / `always` / `never`) · `DIVERSITY_MAX_PER_DOC` | `auto` · `0` |
+| ตัวอ่าน PDF | `PDF_PARSER` · `PDF_FALLBACK` · `PDF_PARSER_FOR_SCAN` | `pymupdf` · `pymupdf` · `pymupdf` |
+| OCR | `OCR_ENGINE` (`none` / `typhoon` / `tesseract`) · `OCR_MIN_TEXT_RATIO` | `none` · `0.2` |
+| parse cache | `PARSE_CACHE` | `true` |
 
-# === Adaptive Reranking ===
-RERANK_SCORE_GAP = 0.15      # Gap threshold (0.0=always rerank, 1.0=never)
+path พื้นฐาน (`BASE_DIR`, `DATA_DIR`, `STORAGE_DIR`, `INDEX_NAME`) เป็นค่าคงที่ใน `config.py` ไม่ได้ปรับผ่าน UI
 
-# === Search ===
-TOP_K_RETRIEVAL = 10   # จำนวน candidates จาก Stage 1
-TOP_K_DISPLAY   = 5    # จำนวนผลลัพธ์สุดท้าย (หลัง Rerank)
-BATCH_SIZE      = 32   # Batch size สำหรับ embedding
-```
+### 3) ค่าของ LLM / provider — `core/llm/`
+
+ไม่ได้อยู่ใน `config.py`: provider แต่ละตัวอ่าน env ของตัวเองตอนสร้าง client และคีย์อ่านจาก
+`<PROVIDER_ID>_API_KEYS` (คั่นด้วย `,` เพื่อ round-robin) หรือบันทึกผ่านหน้า `/providers` (เก็บใน SQLite)
+ดูที่ `core/llm/registry.py`
 
 ### คำแนะนำการปรับค่า
 
@@ -795,9 +882,14 @@ BATCH_SIZE      = 32   # Batch size สำหรับ embedding
 | `TOP_K_RETRIEVAL` | อยากให้ Reranker มี pool มากขึ้น | เพิ่มเป็น 20 |
 | `BATCH_SIZE` | VRAM ไม่พอตอน build | ลดเป็น 16 |
 
+> เปลี่ยน `EMBEDDING_MODEL` แล้วต้อง rebuild index ทุกครั้ง — ระบบตรวจ layout ของ index และเตือน
+> ไม่ปล่อยให้พังเงียบ (`core/retrieval/index_meta.py`)
+
 ---
 
-## 12. ทรัพยากรที่ใช้ (VRAM/RAM)
+## 13. ทรัพยากรที่ใช้ (VRAM/RAM)
+
+> ตัวเลขทั้งหมดในหัวข้อนี้วัดจากคู่โมเดลรุ่นก่อน (`intfloat/multilingual-e5-large` + `BAAI/bge-reranker-v2-m3`) บน RTX 4060 8 GB — คู่ค่าเริ่มต้นปัจจุบันคือ Qwen3 0.6B ซึ่งเล็กกว่า แต่ยังไม่ได้วัดซ้ำในเครื่องนี้ (เครื่องนี้ยังไม่มี index ใน `storage/`)
 
 ### VRAM Budget (RTX 4060 — 8 GB)
 
@@ -830,29 +922,30 @@ BATCH_SIZE      = 32   # Batch size สำหรับ embedding
 
 ---
 
-## 13. ข้อมูลโมเดล AI
+## 14. ข้อมูลโมเดล AI
 
-### Embedding: intfloat/multilingual-e5-large
+### Embedding: `Qwen/Qwen3-Embedding-0.6B` (ค่าเริ่มต้น)
 
-- **ผู้พัฒนา:** Microsoft Research
-- **สถาปัตยกรรม:** XLM-RoBERTa Large
-- **วิธีฝึก:** Contrastive learning บนข้อมูลหลายภาษา
-- **จุดเด่น:** ประสิทธิภาพสูงมากในทุกภาษา โดยเฉพาะ cross-lingual retrieval
-- **Prefix:** ต้องใส่ `"passage: "` สำหรับเอกสาร และ `"query: "` สำหรับคำถาม
-- **ที่เก็บ:** `/home/mikedev/MyModels/Model-RAG/intfloat-multilingual-e5-large`
+- **มาจากไหน:** Hugging Face id ตาม `EMBEDDING_MODEL` — เก็บใน `~/.cache/huggingface/hub/models--Qwen--Qwen3-Embedding-0.6B`
+- **เครื่องนี้:** แคชมีแต่ config/tokenizer ยังไม่มีน้ำหนักโมเดล และ `storage/` ยังไม่มี index — ตัวเลขขนาด/VRAM ใน §13 เป็นของคู่โมเดลรุ่นก่อน
+- **ติดตั้งแบบ offline:** ตั้ง `RAG_MODELS_DIR` ชี้โฟลเดอร์ที่มีโมเดล (ชื่อโฟลเดอร์ `org-name` หรือ `name`) — `config.resolve_model_path()` เลือกให้เอง
+- **Prefix:** `query:` / `passage:` ไม่ต้องพิมพ์เอง — `core/retrieval/embedder.py` ใส่ตามตระกูลโมเดล (override ด้วย `EMBEDDING_QUERY_PROMPT` / `EMBEDDING_DOC_PROMPT`)
+- **ความยาวข้อความ:** `EMBEDDING_MAX_SEQ_LENGTH` (ว่าง = ค่าของโมเดล)
+- **เปลี่ยนโมเดล:** Settings → โมเดล RAG แล้ว rebuild index
 
-### Reranker: BAAI/bge-reranker-v2-m3
+### Reranker: `Qwen/Qwen3-Reranker-0.6B` (ค่าเริ่มต้น)
 
-- **ผู้พัฒนา:** Beijing Academy of AI (BAAI)
-- **สถาปัตยกรรม:** XLM-RoBERTa (Cross-Encoder)
-- **Version:** v2-m3 (Multi-lingual, Multi-granularity, Multi-function)
-- **จุดเด่น:** ออกแบบมาเพื่อ multilingual reranking โดยเฉพาะ
-- **ชนิด output:** Single float score (ยิ่งสูง ยิ่งเกี่ยวข้อง)
-- **ที่เก็บ:** `/home/mikedev/MyModels/Model-RAG/BAAI-bge-reranker-v2-m3`
+- **มาจากไหน:** `RERANKER_MODEL` — แคชเดียวกับ embedding
+- **ชนิด output:** คะแนนเดียวต่อคู่ (query, passage) ยิ่งสูงยิ่งเกี่ยวข้อง
+- **ความยาวสูงสุด:** `RERANKER_MAX_LENGTH` (512)
+- **จะเรียกหรือไม่:** `RERANK_MODE` = `auto` (ข้ามเมื่อคะแนนนำชัด ตาม `RERANK_SCORE_GAP`) / `always` / `never`
+
+> รุ่นก่อนใช้ `intfloat/multilingual-e5-large` + `BAAI/bge-reranker-v2-m3` และโหลดจาก
+> `/home/mikedev/MyModels/Model-RAG/` ซึ่งไม่มีในเครื่องนี้แล้ว — ที่อยู่และตัวเลขของคู่นั้นเป็นประวัติ
 
 ---
 
-## 14. Flow Chart — ภาพรวมทุกขั้นตอน
+## 15. Flow Chart — ภาพรวมทุกขั้นตอน
 
 ### A. Index Building (ทำครั้งเดียว)
 
@@ -935,7 +1028,9 @@ Normalize 0-1      Normalize 0-1
 
 ---
 
-## 10. HyDE — Query Transform
+## 16. HyDE — Query Transform
+
+> **ไม่มีในโค้ดปัจจุบัน** — agent loop แทนที่ HyDE แล้ว (ดู `docs/agent_loop.md`)
 
 ### HyDE คืออะไร?
 
@@ -1008,7 +1103,9 @@ Hybrid Search → Adaptive Reranking → Results
 
 ---
 
-## 11. Multi-Provider LLM Generation — Gemini, Ollama, Groq
+## 17. Multi-Provider LLM Generation — Gemini, Ollama, Groq
+
+> **ของรุ่นก่อน** — ปัจจุบัน provider อยู่ใน `core/llm/` (registry + manager + client ต่อ api_format) และ tool/prompt อยู่ใน `core/agent/` — ดู `docs/agent_loop.md`
 
 ### หน้าที่
 
@@ -1094,7 +1191,7 @@ query + search_results
 
 ---
 
-## 12. Core Package — API Keys & Modules
+## 18. Core Package — API Keys & Modules
 
 โฟลเดอร์ `core/` เก็บ modules ที่เกี่ยวกับ LLM, API keys, และ secrets
 
@@ -1156,7 +1253,7 @@ Request 3 → K3 ... → Request 10 → K10 → K1 (วนซ้ำ)
 
 ---
 
-## 13. Web UI — FastAPI + SSE
+## 19. Web UI — FastAPI + SSE
 
 ### ไฟล์: `web_server.py`, `api/routes/`, และ `api/sse_handlers.py`
 
@@ -1248,90 +1345,9 @@ Legacy body fields `mode` และ `use_hyde` ยังรับได้แต
 
 ---
 
-## 14. โครงสร้างไฟล์และหน้าที่
+## 20. 🧠 Agentic RAG — Multi-hop Retrieval
 
-```
-BookMind/
-├── config.py               # ⚙️  Central config (paths จาก __file__, ชื่อ index, tuning ของ retrieval)
-├── rag_creator.py          # 🔨 TextChunker + embedding + FAISS/BM25 index
-├── rag_searcher.py         # 🔍 Facade: RAGSearcher (load_index, search, neighbors)
-├── build_index.py          # ▶️  CLI: build/rebuild index จาก data/uploads
-├── web_server.py           # 🌐 FastAPI: mount router + static (พอร์ตจาก APP_PORT)
-├── discord_bot.py          # 💬 บอท Discord → /api/ask
-├── run_all.sh              # 🚀 รันเว็บ (+ Discord bot ถ้าตั้ง DISCORD_TOKEN)
-│
-├── api/                    # 🌐 Routers + SSE
-│   ├── routes/             #   chat.py, admin.py, providers.py, rag_models.py
-│   └── sse_handlers.py     #   แปลง event ของ agent เป็น SSE
-│
-├── services/               # 🧠 Orchestration
-│   ├── chat_service.py     #   รัน runner ใน worker thread + queue
-│   └── persona_service.py  #   persona (core/prompts/personas.json)
-│
-├── core/                   # 📦 Core modules
-│   ├── agent/              #   loop, guards, spill, prompts, runner, tools/
-│   ├── llm/                #   registry, manager, client แต่ละ api_format, shared/
-│   ├── retrieval/          #   tokenizer, base_search, keyword, reranker, pipeline, embedder, index_meta
-│   ├── prompts/            #   personas.json
-│   ├── database.py         #   💾 SQLite (chats, messages, settings, documents, providers)
-│   ├── ingestor.py         #   📥 อัปโหลด/ลบเอกสาร ให้ index + ไฟล์ + DB ตรงกัน
-│   ├── library.py          #   📂 data/uploads (คลัง) · data/tmp (ไฟล์แนบแชต, ล้างเมื่อเก่า)
-│   ├── document_loader.py  #   📄 โหลด .jsonl/.pdf/.docx/.md/...
-│   └── key_manager.py      #   🔑 Round-robin key rotation
-│
-├── web/                    # 🎨 Frontend: HTML + static/css + static/js
-├── data/                   # 📂 uploads/ (ต้นฉบับ) + bookmind.db
-├── storage/                # 💾 <INDEX_NAME>.faiss, _data.pkl, _keyword.pkl, _docs.json, _meta.json
-└── .env                    # 🔐 คีย์/endpoint (ดู .env.example)
-```
-
----
-
-## 15. Configuration — การตั้งค่า
-
-ระบบแยก config เป็น 2 ระดับ:
-
-### Dynamic RAG Tuning (via Web UI & SQLite)
-ใน v4.1 พารามิเตอร์หลักของ RAG สามารถปรับเปลี่ยนได้แบบ **Real-time** ผ่านหน้าการตั้งค่า (Settings UI) ซึ่งจะถูกบันทึกลง SQLite โดยไม่ต้องแก้ไขโค้ด หากค่าใดไม่ได้ถูกตั้งไว้จะใช้ค่า Defaults จากโค้ดด้านล่าง:
-
-### `config.py` (root) — RAG Tuning Defaults
-
-```python
-# Hybrid Search weights (must sum to 1.0)
-HYBRID_DENSE_WEIGHT = 0.7    # Semantic meaning
-HYBRID_BM25_WEIGHT  = 0.3    # Keyword matching
-
-# Adaptive Reranking
-RERANK_SCORE_GAP = 0.15      # Skip reranker if gap > threshold
-
-# Search tuning
-TOP_K_RETRIEVAL = 10    # FAISS candidates
-TOP_K_DISPLAY   = 5     # Final results shown
-# ค่าข้างบนอยู่ใน _DEFAULTS ของ config.py อ่านผ่าน __getattr__ (DB → env → default)
-
-# ไม่มี ENABLE_HYDE / AGENTIC_* ในโค้ดปัจจุบัน — HyDE และ Agentic RAG ถูกแทนที่ด้วย agent loop
-```
-
-### ค่าตั้งของ LLM / provider — `core/llm/`
-
-LLM settings ไม่ได้อยู่ใน `config.py` และไม่มีคลาส config แบบ Singleton — `.env` ถูกโหลดครั้งเดียวตอน import `core/llm/registry.py` (`load_dotenv`) และ provider แต่ละตัวอ่าน env ของตัวเองตอนสร้าง client:
-
-```python
-# core/llm/llamacpp/config.py
-LLAMACPP_BASE_URL, LLAMACPP_MODEL, LLAMACPP_TEMPERATURE, LLAMACPP_MAX_TOKENS, LLAMACPP_TIMEOUT
-
-# core/llm/ollama/config.py
-OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_TEMPERATURE, OLLAMA_NUM_CTX
-
-# core/llm/registry.py (env_key_name) — คีย์ของทุก provider คั่นด้วย ,
-<PROVIDER_ID>_API_KEYS     # เช่น OPENAI_API_KEYS, OPENROUTER_API_KEYS
-```
-
-คีย์ยังบันทึกผ่านหน้า `/providers` ได้ (เก็บใน SQLite) และใช้แทน env ได้เลย
-
----
-
-## 19. 🧠 Agentic RAG — Multi-hop Retrieval
+> **ไม่มีในโค้ดปัจจุบัน** — ไฟล์ที่อ้าง (`core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`) ไม่มีอยู่ในโปรเจกต์; agent loop ปัจจุบันอยู่ที่ `core/agent/`
 
 ### Agentic RAG คืออะไร?
 
@@ -1436,7 +1452,9 @@ LLM จำแนกคำถามเป็น 2 ประเภท:
 
 **ไฟล์:** `core/agent_memory.py` → `get_balanced_chunks()`
 
-## 19. 🧠 Agentic RAG — Multi-hop Retrieval (Modular)
+## 21. 🧠 Agentic RAG — Multi-hop Retrieval (Modular)
+
+> **ไม่มีในโค้ดปัจจุบัน** — ไฟล์ที่อ้าง (`core/query_decomposer.py`, `core/agent_memory.py`, `core/agentic_controller.py`) ไม่มีอยู่ในโปรเจกต์; agent loop ปัจจุบันอยู่ที่ `core/agent/`
 
 ระบบ Agentic ถูกออกแบบใหม่เป็น **Modular Engine** เพื่อแยก Business Logic ออกจากการแสดงผล:
 
@@ -1494,7 +1512,7 @@ sequenceDiagram
 
 ---
 
-## 20. 🎭 Persona Management System
+## 22. 🎭 Persona Management System
 
 ระบบที่ช่วยให้ผู้ใช้สามารถสลับ "บทบาท" หรือ "บุคลิก" ของ AI ได้ตามต้องการ เพื่อให้ได้คำตอบที่ตรงกับสายงานหรือมุมมองที่ต้องการ
 
@@ -1506,7 +1524,7 @@ sequenceDiagram
 
 ---
 
-## 21. 🌐 Web Search (DuckDuckGo)
+## 23. 🌐 Web Search (DuckDuckGo)
 
 ระบบค้นหาข้อมูลผ่านอินเทอร์เน็ตแบบ Real-time เพื่อลดปัญหาการหลอน (Hallucination) หรือตอบคำถามที่ข้อมูลใน RAG ไม่ครอบคลุม (เช่น ข่าวสารปัจจุบัน, ข้อมูลล่าสุด)
 
@@ -1519,7 +1537,7 @@ sequenceDiagram
 
 ---
 
-## 22. 📄 File Upload (In-memory Document Loader)
+## 24. 📄 File Upload (In-memory Document Loader)
 
 ระบบรองรับการอัปโหลดไฟล์ผ่าน Web UI แบบชั่วคราว (Session-based) เพื่อให้ผู้ใช้ "พูดคุย" กับไฟล์เฉพาะกิจโดยไม่ต้อง Ingest เข้าสู่ Vector Database หลัก
 
@@ -1530,7 +1548,7 @@ sequenceDiagram
 
 ---
 
-## 23. 🔀 Mutually Exclusive Pipeline (Architecture)
+## 25. 🔀 Mutually Exclusive Pipeline (Architecture)
 
 สถาปัตยกรรมของ BookMind v4.1 ถูกออกแบบด้วยหลักการ **Single Responsibility Principle (SRP)** และ **Separation of Concerns (SoC)** ทำให้การไหลของข้อมูล (Data Flow) เดินเป็นท่อทางเดียวที่ชัดเจน ไม่มี Technical Debt หรือ Spaghetti Code
 
@@ -1550,7 +1568,9 @@ sequenceDiagram
 
 ---
 
-## 24. 🧠 Conversation Memory & Heuristic Fast-Path (v4.2)
+## 26. 🧠 Conversation Memory & Heuristic Fast-Path (v4.2)
+
+> **ไม่มีในโค้ดปัจจุบัน** — ประวัติแชตเก็บใน SQLite และส่งเป็นข้อความใน transcript
 
 ระบบจัดเก็บประวัติการสนทนาและสวมบริบทแบบ Multi-turn ถูกออกแบบโดยคำนึงถึง **Latency & Cost Optimization** เพื่อไม่ให้การใช้ RAG ยาวนานส่งผลเสียต่อเวลาตอบสนองและต้นทุนค่า Token ของผู้ใช้
 
