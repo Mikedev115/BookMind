@@ -112,9 +112,11 @@ fallback) · `src/bookmind/ingest/registry.py` (ทะเบียน adapter �
 | ค่า `PDF_PARSER` | อ่านอย่างไร | ต้องติดตั้ง |
 |---|---|---|
 | `pymupdf` (ค่าเริ่มต้น) | เร็ว ได้ข้อความ + bookmark; ตารางออกมาเป็นข้อความแบน | มีอยู่แล้ว |
-| `docling` | ได้หัวข้อ ตาราง และ reading order | `pip install docling` |
+| `docling` | ได้หัวข้อ ตาราง reading order เลขหน้า bbox และระดับหัวข้อ (heading hierarchy เปิดเป็นค่าเริ่มต้น); อ่าน .pdf และ .docx/.pptx/.xlsx/.html/.htm/.epub แบบมีโครงสร้าง | `pip install -e .[parsers]` (docling 2.155.0) |
 | `auto` | probe PDF ด้วย PyMuPDF ก่อน (ไม่ render) — หน้าส่วนใหญ่ไม่มีข้อความ → ใช้ `PDF_PARSER_FOR_SCAN` | — |
 
+- **`DOCLING_FORMATS`** (ค่าเริ่มต้นเปิด) — ให้ docling อ่าน .docx/.pptx/.xlsx/.html/.htm/.epub แทน `DocumentLoader`
+  (ได้หัวข้อและตารางจริง); ปิดเมื่อไรฟอร์แมตเหล่านี้กลับไปใช้ loader เดิม
 - **`PDF_FALLBACK`** (ค่าเริ่มต้น `pymupdf`) — ใช้เมื่อ parser ที่เลือกไม่ได้ติดตั้ง หรืออ่านไม่ได้รับข้อความ
   ระบบเขียน warning ลง `doc.source["warnings"]` ไม่ทำให้งานทั้งชุดพัง
 - **`OCR_ENGINE`** = `none` (ค่าเริ่มต้น) / `typhoon` / `tesseract` — ทำงานกับไฟล์ที่ `text_ratio`
@@ -414,24 +416,23 @@ Chunk B: "[สามก๊ก] กลยุทธ์สงคราม..."
 
 ### Tokenization สำหรับภาษาไทย
 
-เนื่องจากภาษาไทยไม่มีช่องว่างระหว่างคำ ระบบใช้ **regex-based tokenizer**:
+เนื่องจากภาษาไทยไม่มีช่องว่างระหว่างคำ ตัวตัดคำเริ่มต้นคือ **`auto`** (`KEYWORD_TOKENIZER=auto`) — แยกข้อความตาม
+ชุดตัวอักษร (script) แล้วตัดแต่ละท่อนตามภาษาของมัน:
 
-```python
-def tokenize_thai(text):
-    # จับคำไทย + คำอังกฤษ/ตัวเลข
-    tokens = re.findall(r'[\u0E00-\u0E7F]+|[a-zA-Z0-9]+', text.lower())
-    # กรองคำที่สั้นเกิน (1 ตัวอักษร)
-    return [t for t in tokens if len(t) > 1]
-```
+- **ไทย** → `pythainlp` newmm (ถ้าไม่ได้ติดตั้ง pythainlp จะใช้ 3-gram ของท่อนนั้นแทน — ใช้ได้เสมอ)
+- **CJK** (จีน/ญี่ปุ่น/เกาหลี) → character 3-gram แบบทับซ้อน
+- **ละติน/ASCII** → คำเต็มตัวพิมพ์เล็ก · อักษรอื่น → ทั้งคำ
 
-**ตัวอย่าง:**
+ตัวเลือกอื่น: `thai-newmm` (ไทย+อังกฤษเท่านั้น), `char-ngram` (ไม่ต้องพึ่งไลบรารี), `simple` (ไม่ตัดไทย)
+
+**ตัวอย่าง (`auto`):**
 ```
 Input:  "[Atomic Habits] กฎข้อที่ 1: ทำให้มันชัดเจน"
-Tokens: ["atomic", "habits", "กฎข้อที่", "ทำให้", "มัน", "ชัดเจน"]
+Tokens: ["atomic", "habits", "กฎ", "ข้อ", "ชัดเจน"]     # คำหยุด (stopword) และคำ 1 ตัวอักษรถูกตัดออก
 ```
 
-> 📝 **หมายเหตุ:** tokenizer ปัจจุบันใช้ regex ซึ่ง "ดีพอ" สำหรับ BM25
-> ถ้าต้องการความแม่นยำสูงขึ้น สามารถเปลี่ยนเป็น `PyThaiNLP` ในอนาคต
+> 📝 **หมายเหตุ:** เปลี่ยน `KEYWORD_TOKENIZER` แล้วระบบ re-tokenize เฉพาะ BM25 จากข้อความใน index
+> (สร้าง index คำใหม่ ไม่ embed ใหม่) — embedding และเวกเตอร์ไม่ถูกแตะ
 
 **ไฟล์ที่เกี่ยวข้อง:** `src/bookmind/rag/tokenizer.py` → `tokenize_thai()` / `tokenize_thai_newmm()` (ลงทะเบียนผ่าน `register_tokenizer`) · `src/bookmind/rag/keyword.py` → `BM25Retriever.search()`
 
@@ -821,7 +822,7 @@ graph LR
 | โมเดล embedding | `EMBEDDING_MODEL` | `Qwen/Qwen3-Embedding-0.6B` |
 | โมเดล reranker | `RERANKER_MODEL` | `Qwen/Qwen3-Reranker-0.6B` |
 | device และ VRAM | `RAG_DEVICE` · `MIN_FREE_VRAM_GB` | `auto` · `2.0` |
-| keyword slot | `KEYWORD_RETRIEVER` · `BM25_VARIANT` · `BM25_K1` · `BM25_B` · `KEYWORD_TOKENIZER` | `bm25` · `okapi` · `1.5` · `0.75` · `thai-newmm` ถ้าติด pythainlp ไม่งั้น `char-ngram` |
+| keyword slot | `KEYWORD_RETRIEVER` · `BM25_VARIANT` · `BM25_K1` · `BM25_B` · `KEYWORD_TOKENIZER` | `bm25` · `okapi` · `1.5` · `0.75` · `auto` (ไทย newmm + CJK 3-gram + ละตินคำเต็ม) |
 | การรวมผล | `HYBRID_MERGE` (`weighted` / `rrf`) · `RRF_K` | `weighted` · `60` |
 | การ rerank | `RERANK_MODE` (`auto` / `always` / `never`) · `DIVERSITY_MAX_PER_DOC` | `auto` · `0` |
 | ตัวอ่าน PDF | `PDF_PARSER` · `PDF_FALLBACK` · `PDF_PARSER_FOR_SCAN` | `pymupdf` · `pymupdf` · `pymupdf` |

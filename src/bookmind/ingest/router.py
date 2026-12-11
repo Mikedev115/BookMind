@@ -78,6 +78,27 @@ def pick_parser(path: str, name: Optional[str] = None):
     return parser
 
 
+def docling_handles(path: str) -> bool:
+    """True when docling is the better reader for this file: one of the formats the flat text
+    loaders read without structure, the flag is on, and the library is installed.
+
+    Pure: reads the extension, `config.DOCLING_FORMATS` and `DoclingParser.available()` only.
+    """
+    from bookmind.ingest.adapters.docling_parser import DOCLING_FORMATS
+
+    if os.path.splitext(path)[1].lower() not in DOCLING_FORMATS:
+        return False
+    try:
+        if not bool(config.DOCLING_FORMATS):
+            return False
+    except Exception:
+        return False
+    try:
+        return bool(create_parser("docling").available())
+    except Exception:
+        return False
+
+
 def needs_ocr(doc: ParsedDocument) -> bool:
     """True when most pages carry no text — the file is (mostly) images."""
     try:
@@ -123,12 +144,17 @@ def parse_file(path: str, parser: Optional[str] = None, ocr: Any = None,
 
     doc.parser = doc.parser or chosen.name
     doc.parser_version = doc.parser_version or chosen.version
-    if ocr_obj is not None and doc.ocr is None:
+    # Only a parser that actually drives the OCR object may claim it: docling brings its own
+    # pipeline (`uses_ocr = False`), so recording the engine here would be a false report.
+    if ocr_obj is not None and doc.ocr is None and getattr(chosen, "uses_ocr", True):
         doc.ocr = ocr_obj.name
     if sha:
         doc.source.setdefault("sha256", sha)
 
-    if not plain and (not doc.blocks or doc.chars == 0) and chosen.name != _fallback_name():
+    # The fallback reader is PyMuPDF: it can only help on a PDF. A .docx sent to docling that came
+    # back empty must reach its own loader, never a PDF reader that would raise or read nothing.
+    if not plain and (not doc.blocks or doc.chars == 0) and chosen.name != _fallback_name() \
+            and os.path.splitext(path)[1].lower() == ".pdf":
         fallback = pick_parser(path, _fallback_name())
         log.warning("parser '%s' returned no text for %s; trying '%s'",
                     _one_line(chosen.name), _one_line(os.path.basename(path)), fallback.name)

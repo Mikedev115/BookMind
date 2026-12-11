@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bookmind import config
 from bookmind.rag.keyword import BM25Retriever
 from bookmind.rag.registry import create_keyword_retriever, get_tokenizer, register_tokenizer
+from bookmind.rag.tokenizer import tokenize_auto
 
 import importlib.util
 has_pythainlp = importlib.util.find_spec("pythainlp") is not None
@@ -101,3 +102,45 @@ def test_unavailable_tokenizer_falls_back(monkeypatch):
     real = iu.find_spec
     monkeypatch.setattr(iu, "find_spec", lambda n, *a, **k: None if n == "pythainlp" else real(n, *a, **k))
     assert get_tokenizer("thai-newmm")[0] == "char-ngram"
+
+
+# ── tokenize_auto: one tokenizer for every language in the library ───────────
+def test_tokenize_auto_mixes_thai_english_and_cjk():
+    toks = tokenize_auto("มาตรา 4 section 東京大学")
+    assert "section" in toks                                    # ASCII word, whole and lowercased
+    assert "東京大" in toks and "京大学" in toks                  # overlapping CJK 3-grams
+    if has_pythainlp:
+        assert "มาตรา" in toks                                  # newmm dictionary segmentation
+    else:
+        assert {"มาต", "าตร", "ตรา"} <= set(toks)                # 3-grams of the Thai run instead
+
+
+def test_tokenize_auto_works_when_pythainlp_cannot_be_imported(monkeypatch):
+    import builtins
+    real_import = builtins.__import__
+
+    def no_pythainlp(name, *args, **kwargs):
+        if name == "pythainlp" or name.startswith("pythainlp."):
+            raise ImportError("pythainlp is not installed")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setitem(sys.modules, "pythainlp", None)         # as if it had never been installed
+    monkeypatch.setattr(builtins, "__import__", no_pythainlp)
+
+    toks = tokenize_auto("มาตรา 4 section 東京大学")              # must not raise
+    assert {"มาต", "าตร", "ตรา"} <= set(toks) and "มาตรา" not in toks   # Thai -> 3-grams
+    assert "section" in toks and "東京大" in toks               # other scripts unaffected
+
+
+def test_default_tokenizer_is_auto():
+    assert config.KEYWORD_TOKENIZER == "auto"                   # no_db fixture: no DB/env override
+    assert get_tokenizer()[0] == "auto"                         # registered, so it resolves to itself
+
+
+def test_bm25_with_auto_tokenizer_finds_thai_passage_and_reports_its_name():
+    kw = BM25Retriever(tokenizer="auto")
+    kw.fit(CORPUS)
+    hits = kw.search("ปลูกต้นไม้", top_k=3)
+    assert hits and max(hits, key=hits.get) == 1                 # the gardening passage
+    assert kw.describe()["tokenizer"] == "auto"                 # this name is what the index meta saves
+    assert BM25Retriever(tokenizer="auto").load_state(kw.export_state()) is True

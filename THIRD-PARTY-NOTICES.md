@@ -36,7 +36,7 @@
 | แพ็กเกจ | ไลเซนส์ | หมายเหตุ |
 |---|---|---|
 | pytest | MIT | dev เท่านั้น (`pip install -e .[test]`) |
-| docling | MIT | parser slot เลือกใช้ (`PDF_PARSER=docling`) — ไม่ได้อยู่ใน requirements; `available()` ตรวจก่อนใช้ |
+| docling | MIT | parser slot เลือกใช้ (`PDF_PARSER=docling`, และ .docx/.pptx/.xlsx/.html/.epub ผ่าน `DOCLING_FORMATS`) — อยู่ใน `[project.optional-dependencies] parsers = ["docling==2.155.0"]`; `available()` ตรวจก่อนใช้ |
 | pytesseract + ไบนารี Tesseract | Apache-2.0 | OCR slot เลือกใช้ (`OCR_ENGINE=tesseract`) — ต้องติดตั้งไบนารีและ traineddata เอง |
 
 ## ฝั่งเว็บ

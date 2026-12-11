@@ -41,9 +41,9 @@ graph TD
 | **LLM** (ตัวตอบ) | Settings → ผู้ให้บริการ | llama.cpp, Ollama, LM Studio (local) หรือค่ายภายนอกที่เพิ่มเอง |
 | **Embedding** | Settings → Embedding หรือ `EMBEDDING_MODEL` | `Qwen/Qwen3-Embedding-0.6B` |
 | **Reranker** | `RERANKER_MODEL` | `Qwen/Qwen3-Reranker-0.6B` |
-| **Keyword** | `keyword_retriever`, `keyword_tokenizer` | BM25 + `thai-newmm` |
+| **Keyword** | `keyword_retriever`, `keyword_tokenizer` | BM25 + `auto` |
 | **Vector store** | `QDRANT_URL` (ไม่ตั้ง = local mode ใต้ `storage/qdrant`) | Qdrant local |
-| **ตัวอ่าน PDF / OCR** | `PDF_PARSER`, `OCR_ENGINE` | `pymupdf`, `none` |
+| **ตัวอ่าน PDF / OCR** | `PDF_PARSER`, `OCR_ENGINE`, `DOCLING_FORMATS` | `pymupdf`, `none` · docling อ่าน .docx/.pptx/.xlsx/.html/.epub แบบมีโครงสร้าง (หัวข้อ/ตาราง) เมื่อ `DOCLING_FORMATS` เปิด (ค่าเริ่มต้น) |
 
 เปลี่ยน embedding แล้วต้อง `bookmind index --force` (ระบบตรวจและบอกชัด ไม่พังเงียบ)
 ผลการอ่านไฟล์ถูก cache ที่ `storage/parse_cache/` — rebuild จึงไม่ต้อง parse PDF ใหม่
@@ -139,7 +139,7 @@ data/ storage/            ข้อมูลผู้ใช้ (ไม่เข�
 ## ทดสอบ
 
 ```bash
-.venv/bin/python -m pytest tests -q          # 371 ข้อ (ไม่มีโมเดล/เครือข่ายจริง · 1 ข้อถูกข้ามเมื่อมี index)
+.venv/bin/python -m pytest tests -q          # 393 ข้อ (ไม่มีโมเดล/เครือข่ายจริง · 1 ข้อถูกข้ามเมื่อมี index)
 bookmind eval retrieval                      # วัดคุณภาพ retrieval ด้วย eval/golden.jsonl (ต้องมี index)
 ```
 

@@ -499,7 +499,7 @@ VIEWS.search = () => {
 /* ═══ BM25 และตัวตัดคำ ══════════════════════════════════════════════ */
 VIEWS.bm25 = () => {
     const variant = setting('bm25_variant', 'okapi');
-    const tokenizer = setting('keyword_tokenizer', 'thai-newmm');
+    const tokenizer = setting('keyword_tokenizer', 'auto');
     return `${pageHead('BM25 และตัวตัดคำ', 'ค้นหาตามคำสำคัญ ทำงานคู่กับการค้นหาความหมาย · เปลี่ยนแล้วระบบสร้างดัชนีคำสำคัญใหม่ให้เอง')}
     <section class="section">
         <div class="section-head"><h2>ตัวจัดอันดับ</h2></div>
@@ -523,7 +523,8 @@ VIEWS.bm25 = () => {
             <div class="row">
                 <div class="row-text"><label class="row-title" for="tokenizer">ตัวตัดคำ</label><div class="row-desc">ภาษาไทยไม่มีช่องว่างระหว่างคำ — ตัวตัดคำมีผลกับคุณภาพการค้นแบบตรงตัว</div></div>
                 <div class="row-control"><select class="select" id="tokenizer" data-key="keyword_tokenizer">
-                    <option value="thai-newmm"${tokenizer === 'thai-newmm' ? ' selected' : ''}>thai-newmm — ตัดคำไทย (แนะนำ)</option>
+                    <option value="auto"${tokenizer === 'auto' ? ' selected' : ''}>auto — ตัดคำตามภาษา: ไทยเป็นคำ อังกฤษเป็นคำเต็ม CJK เป็นกลุ่มตัวอักษร (แนะนำ)</option>
+                    <option value="thai-newmm"${tokenizer === 'thai-newmm' ? ' selected' : ''}>thai-newmm — ตัดคำไทย</option>
                     <option value="char-ngram"${tokenizer === 'char-ngram' ? ' selected' : ''}>char-ngram — กลุ่มตัวอักษร</option>
                     <option value="simple"${tokenizer === 'simple' ? ' selected' : ''}>simple — แบ่งด้วยช่องว่าง</option>
                 </select></div>
@@ -1035,7 +1036,7 @@ function bindTokenizerPreview() {
     const input = $('#tokDemo');
     const run = async () => {
         if (!input) return;
-        const tokenizer = setting('keyword_tokenizer', 'thai-newmm');
+        const tokenizer = setting('keyword_tokenizer', 'auto');
         try {
             const r = await getJSON(`/api/tokenize?text=${encodeURIComponent(input.value)}&tokenizer=${encodeURIComponent(tokenizer)}`);
             $('#tokChips').innerHTML = r.tokens.map((t) => `<span class="chip">${esc(t)}</span>`).join('') || '<span class="help">ไม่มีคำให้ตัด</span>';

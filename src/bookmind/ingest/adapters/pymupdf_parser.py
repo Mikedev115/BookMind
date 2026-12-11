@@ -5,7 +5,9 @@ PyMuPDF adapter — the behaviour the project had before the parser slot existed
 no OCR, so `to_plain_text(blocks)` reproduces the old loader byte for byte.
 
 Without `plain`, pages that carry almost no text are rendered at 150 dpi and sent to the
-configured OCR engine — that is the only path a scanned Thai book can take.
+configured OCR engine — that is the only path a scanned Thai book can take. The markdown the
+OCR returns is split into heading/table/paragraph blocks (`blocks_from_markdown`), so a scanned
+book keeps its sections instead of becoming one paragraph per page.
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ except ImportError:                 # older installs only have the fitz name
     import fitz
 
 from bookmind.ingest.base import Parser, package_version
+from bookmind.ingest.markdown import blocks_from_markdown
 from bookmind.ingest.registry import register_parser
 from bookmind.ingest.types import TEXT_PAGE_MIN, Block, ParsedDocument
 
@@ -38,7 +41,7 @@ def probe_pdf(path: str) -> Dict[str, Any]:
 
 class PyMuPDFParser(Parser):
     name = "pymupdf"
-    version = package_version("PyMuPDF")
+    version = f"{package_version('PyMuPDF')}+bm2"      # +bm2: OCR markdown is split into blocks
     extensions = (".pdf",)
 
     @classmethod
@@ -68,8 +71,10 @@ class PyMuPDFParser(Parser):
                     recognised = (ocr.ocr_image(png) or "").strip()
                     if recognised:
                         scanned_pages += 1
-                        blocks.append(Block(text=recognised, kind="paragraph", page=number,
-                                            meta={"ocr": ocr.name}))
+                        page_blocks = blocks_from_markdown(recognised, page=number)
+                        for block in page_blocks:
+                            block.meta["ocr"] = ocr.name
+                        blocks.extend(page_blocks)
                         continue
 
                 blocks.append(Block(text=text, kind="paragraph", page=number))

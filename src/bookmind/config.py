@@ -17,7 +17,6 @@ time the index is (re)loaded; no restart and no code change is needed.
 """
 import os
 import sqlite3
-import importlib.util
 
 # ──────────────────────────────────────────────
 # Application Server
@@ -58,8 +57,10 @@ _DEFAULTS = {
 
 
 def _default_tokenizer() -> str:
-    """Thai word segmentation when pythainlp is installed, else dependency-free char n-grams."""
-    return "thai-newmm" if importlib.util.find_spec("pythainlp") else "char-ngram"
+    """Script-aware tokenizer: Thai words (newmm when pythainlp is installed, else 3-grams),
+    CJK 3-grams, Latin words — one index that searches a mixed-language library.
+    'thai-newmm', 'char-ngram' and 'simple' stay selectable per library."""
+    return "auto"
 
 
 def _s(v):  # str, blank -> None
@@ -120,6 +121,8 @@ _MANAGED = {
     "PDF_PARSER":           ("pdf_parser",            "PDF_PARSER",            "pymupdf",                   _s),
     "PDF_FALLBACK":         ("pdf_fallback",          "PDF_FALLBACK",          "pymupdf",                   _s),
     "PDF_PARSER_FOR_SCAN":  ("pdf_parser_for_scan",   "PDF_PARSER_FOR_SCAN",   "pymupdf",                   _s),
+    # docling reads .docx/.pptx/.xlsx/.html/.epub with structure; off = those keep DocumentLoader
+    "DOCLING_FORMATS":      ("docling_formats",       "DOCLING_FORMATS",       True,                        _b),
     "OCR_ENGINE":           ("ocr_engine",            "OCR_ENGINE",            "none",                      _s),
     "OCR_MIN_TEXT_RATIO":   ("ocr_min_text_ratio",    "OCR_MIN_TEXT_RATIO",    0.2,                         _f),
     "PARSE_CACHE":          ("parse_cache",           "PARSE_CACHE",           True,                        _b),

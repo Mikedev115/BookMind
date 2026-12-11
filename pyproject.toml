@@ -37,6 +37,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
+parsers = ["docling==2.155.0"]
 
 [project.scripts]
 bookmind = "bookmind.cli.main:main"

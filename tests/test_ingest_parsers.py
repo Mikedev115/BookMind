@@ -14,11 +14,11 @@ sys.path.insert(0, ROOT)
 
 from bookmind import config
 from bookmind.ingest.loader import DocumentLoader
-from bookmind.ingest import Block, ParsedDocument, Parser, parse, to_plain_text
+from bookmind.ingest import Block, Ocr, ParsedDocument, Parser, parse, to_plain_text
 from bookmind.ingest import cache as parse_cache
 from bookmind.ingest.adapters import docling_parser, pymupdf_parser, tesseract_ocr, typhoon_ocr
 from bookmind.ingest.registry import (available_parsers, create_ocr, create_parser, register_parser)
-from bookmind.ingest.router import needs_ocr, pick_parser
+from bookmind.ingest.router import docling_handles, needs_ocr, parse_file, pick_parser
 
 
 def make_pdf(tmp_path, text="BookMind parity check", name="sample.pdf"):
@@ -185,20 +185,110 @@ def test_auto_mode_uses_pymupdf_for_a_text_pdf(tmp_path, monkeypatch):
     assert pick_parser(str(make_pdf(tmp_path))).name == "pymupdf"
 
 
-# ── docling: mapping only (library not installed) ─────────
-def test_docling_maps_markdown_into_blocks(monkeypatch):
-    markdown = "# บทที่ 1\n\nย่อหน้าแรก\n\n| a | b |\n| --- | --- |\n| 1 | 2 |"
-    monkeypatch.setattr(docling_parser, "_convert_markdown", lambda path: (markdown, 4))
+# ── docling: document bridge, library not installed ─────────
+def _docling_document():
+    return {
+        "body": {"children": [{"$ref": "#/texts/0"}, {"$ref": "#/texts/1"}]},
+        "texts": [
+            {"self_ref": "#/texts/0", "label": "section_header", "level": 1, "text": "บทที่ 1",
+             "prov": [{"page_no": 1, "bbox": {"l": 0, "t": 10, "r": 100, "b": 0}}]},
+            {"self_ref": "#/texts/1", "label": "text", "text": "เนื้อความ",
+             "prov": [{"page_no": 2}]},
+        ],
+    }
+
+
+def test_docling_reads_pages_and_bbox_from_the_document(monkeypatch):
+    monkeypatch.setattr(docling_parser, "_convert_document",
+                        lambda path: (_docling_document(), 4))
     doc = docling_parser.DoclingParser().parse("x.pdf")
-    assert [b.kind for b in doc.blocks] == ["heading", "paragraph", "table"]
-    assert doc.toc[0]["title"] == "บทที่ 1"
+    assert [b.kind for b in doc.blocks] == ["heading", "paragraph"]
+    assert doc.blocks[0].page == 1
+    assert doc.blocks[0].bbox == (0.0, 10.0, 100.0, 0.0)
+    assert doc.blocks[1].page == 2
+    assert doc.toc[0]["title"] == "บทที่ 1" and doc.toc[0]["block"] == 0
     assert doc.pages == 4
+    assert doc.text_ratio == 0.5          # 2 of 4 pages carry text, not a fixed 1.0
     assert doc.parser == "docling"
+    assert doc.parser_version.endswith("+bm2")
+
+
+def test_docling_text_ratio_is_zero_without_text(monkeypatch):
+    monkeypatch.setattr(docling_parser, "_convert_document", lambda path: ({"body": {}}, 3))
+    assert docling_parser.DoclingParser().parse("x.pdf").text_ratio == 0.0
+
+
+def test_cache_key_changes_with_the_docling_bridge_version():
+    sha = "e" * 64
+    old = parse_cache.cache_key(sha, "docling", "2.155.0", {})
+    new = parse_cache.cache_key(sha, "docling", "2.155.0+bm2", {})
+    assert old != new
+
+
+def test_docling_handles_the_structured_formats(monkeypatch):
+    monkeypatch.setitem(config.__dict__, "DOCLING_FORMATS", True)
+    monkeypatch.setattr(docling_parser.DoclingParser, "available", classmethod(lambda cls: True))
+    for name in ("a.docx", "b.PPTX", "c.xlsx", "d.html", "e.htm", "f.epub"):
+        assert docling_handles(name) is True, name
+    assert docling_handles("a.pdf") is False       # the PDF slot owns .pdf
+    assert docling_handles("a.txt") is False
+
+
+def test_docling_handles_respects_the_flag_and_availability(monkeypatch):
+    monkeypatch.setitem(config.__dict__, "DOCLING_FORMATS", True)
+    monkeypatch.setattr(docling_parser.DoclingParser, "available", classmethod(lambda cls: True))
+    monkeypatch.setitem(config.__dict__, "DOCLING_FORMATS", False)
+    assert docling_handles("a.docx") is False
+    monkeypatch.setitem(config.__dict__, "DOCLING_FORMATS", True)
+    monkeypatch.setattr(docling_parser.DoclingParser, "available", classmethod(lambda cls: False))
+    assert docling_handles("a.docx") is False
 
 
 def test_docling_refuses_plain_mode():
     with pytest.raises(ValueError):
         docling_parser.DoclingParser().parse("x.pdf", opts={"plain": True})
+
+
+# ── which engine OCR was actually used ───────────
+class _FakeOcr(Ocr):
+    name = "fake-ocr"
+    version = "1"
+
+    def ocr_image(self, png):
+        return "ข้อความจาก OCR"
+
+
+def test_docling_parse_does_not_claim_the_ocr_engine(monkeypatch):
+    """docling OCRs with its own pipeline; the engine the router hands it is never used."""
+    monkeypatch.setattr(docling_parser, "_convert_document", lambda path: (_docling_document(), 2))
+    doc = docling_parser.DoclingParser().parse("x.docx", ocr=_FakeOcr())
+    assert doc.ocr is None
+
+
+def test_router_does_not_claim_ocr_for_a_parser_that_ignores_it(tmp_path):
+    class NoOcrParser(Parser):
+        name = "fake-no-ocr"
+        version = "1"
+        extensions = (".foo",)
+        uses_ocr = False
+
+        def parse(self, path, *, ocr=None, opts=None):
+            return ParsedDocument(blocks=[Block(text="โครงสร้าง", kind="heading", level=1)],
+                                  parser=self.name)
+
+    register_parser("fake-no-ocr", NoOcrParser, NoOcrParser.extensions)
+    path = tmp_path / "a.foo"
+    path.write_text("x", encoding="utf-8")
+    doc = parse_file(str(path), parser="fake-no-ocr", ocr=_FakeOcr(), use_cache=False)
+    assert doc.ocr is None
+
+
+def test_pymupdf_still_records_the_ocr_engine_it_used(tmp_path):
+    """The fix must not silence the real report: a scanned PDF read by OCR keeps its engine."""
+    pdf = make_pdf(tmp_path, "", "scan.pdf")
+    doc = parse_file(str(pdf), parser="pymupdf", ocr=_FakeOcr(), use_cache=False)
+    assert doc.ocr == "fake-ocr"
+    assert any(b.meta.get("ocr") == "fake-ocr" for b in doc.blocks)
 
 
 # ── typhoon ocr ──────────────────────────────────

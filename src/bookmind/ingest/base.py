@@ -27,6 +27,9 @@ class Parser(ABC):
     name: str = ""
     version: str = "unknown"
     extensions: Tuple[str, ...] = ()
+    # True when `parse` really sends pages through the `ocr` object it is given. docling runs its
+    # own OCR pipeline, so the router must not record the engine it was handed as the one used.
+    uses_ocr: bool = True
 
     @classmethod
     def available(cls) -> bool:

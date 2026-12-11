@@ -2,6 +2,7 @@
 RAG Creator — writes chunks into the library: Qdrant vectors, BM25 state and the chunk→document map.
 """
 import hashlib
+import logging
 import os
 import pickle
 import re
@@ -13,6 +14,7 @@ import numpy as np
 from bookmind import config
 from bookmind.ingest.loader import DocumentLoader
 from bookmind.ingest import parse as parse_file, to_markdown, to_plain_text
+from bookmind.ingest.router import docling_handles
 from bookmind.rag.index_meta import (
     ChunkDocs, IndexMismatchError, IndexPaths, atomic_write, build_meta, check_embedding_compat, read_docs, read_meta,
     write_meta, write_docs,
@@ -22,6 +24,13 @@ from bookmind.rag.stores.qdrant import QdrantStore
 
 # One writer at a time: several uploads may be ingested concurrently.
 _WRITE_LOCK = threading.RLock()
+
+log = logging.getLogger(__name__)
+
+
+def _one_line(value: Any) -> str:
+    """A filename or a parser error can carry a newline; unescaped it forges a log record."""
+    return str(value).replace("\r", " ").replace("\n", " ")
 
 # Extensions DocumentLoader understands; used when scanning a folder (the data dir also holds bookmind.db).
 SUPPORTED_EXTENSIONS = (".jsonl", ".json", ".pdf", ".docx", ".doc", ".svg", ".xlsx", ".xls", ".csv",
@@ -339,10 +348,29 @@ class RAGCreator:
         return merged
 
     def process_single_file(self, filepath, book_title=None, category=None, parser=None, ocr=None):
-        """Chunk texts for one file. PDFs go through the parser slot (core/ingest); every other
-        format keeps using DocumentLoader. Both end in the same TextChunker."""
+        """Chunk texts for one file. PDFs go through the parser slot (core/ingest), and so do the
+        formats docling reads with structure (.docx/.pptx/.xlsx/.html/.epub); every other format
+        keeps using DocumentLoader. Both end in the same TextChunker."""
+        parsed = None
         if os.path.splitext(filepath)[1].lower() == ".pdf":
             parsed = self.parse_document(filepath, book_title, parser=parser, ocr=ocr)
+        elif docling_handles(filepath):
+            try:
+                candidate = self.parse_document(filepath, book_title, parser="docling", ocr=ocr)
+            except Exception as e:
+                log.warning("docling could not read %s (%s); using DocumentLoader",
+                            _one_line(os.path.basename(filepath)), _one_line(e))
+                candidate = None
+            if candidate is not None and candidate.blocks \
+                    and "".join(b.text for b in candidate.blocks).strip():
+                parsed = candidate
+            elif candidate is not None:        # empty, but not an error: say it, then fall through
+                log.warning("docling returned no text for %s; using DocumentLoader",
+                            _one_line(os.path.basename(filepath)))
+                key = self._prov_key(book_title or candidate.title or os.path.basename(filepath))
+                self.parse_provenance.pop(key, None)      # provenance of a read we are not using
+
+        if parsed is not None:
             if not parsed.blocks or not "".join(b.text for b in parsed.blocks).strip():
                 self.last_chunk_meta, self.last_toc, self.last_content_hash = [], [], None
                 return []
